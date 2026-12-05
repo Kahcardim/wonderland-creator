@@ -39,3 +39,31 @@ React e Vite organizam a interface. Canvas 2D usa a mesma composição para a ed
 - [Vercel Fluid compute](https://vercel.com/docs/functions/usage-and-pricing)
 - [Modal cold starts](https://modal.com/docs/guide/cold-start)
 - Foto do exemplo por [Fabrizio Lunardi / Unsplash](https://unsplash.com/photos/1HsON8ublZA)
+
+## Competências, ferramentas e uso de IA
+
+Revisão documental: **05/12/2026**. Base técnica inspecionada: `2b763d488511294128a368e7696c7828aa589fee`.
+
+| Dimensão | Participação / evidência |
+| --- | --- |
+| Ferramentas e conhecimentos aplicados | React, Vite, Canvas 2D, IndexedDB, Web Workers, Transformers.js, ONNX Runtime, fflate e Playwright. |
+| Kauan Cardim (Haze) | Concepção do editor de fotos/carrosséis, escolha da identidade Alice rosa/azul/branco/preto, requisitos de camadas, recorte e backend em standby, e referência de experiência desejada. |
+| IA como assistente de desenvolvimento | Usada no desenvolvimento para pesquisa, implementação e testes. No produto, ORMBG executa remoção de fundo no navegador via Transformers.js/ONNX; remover objeto por carimbo é retoque manual, sem inpainting generativo. |
+
+### Rastreabilidade técnica
+
+- [`src/main.jsx`](src/main.jsx)
+- [`src/project.js`](src/project.js)
+- [`src/raster.js`](src/raster.js)
+- [`src/segment.worker.js`](src/segment.worker.js)
+- [`api/health.js`](api/health.js)
+- [`tests/creator.spec.js`](tests/creator.spec.js)
+- [`.github/workflows/quality.yml`](.github/workflows/quality.yml)
+
+### Evidência e limites da avaliação
+
+Execução consultada: [GitHub Actions](https://github.com/Kahcardim/wonderland-creator/actions/runs/47506619258), resultado `success` na revisão `2b763d488511`. Isso vale para os jobs dessa execução; não representa homologação humana ou todos os cenários possíveis.
+
+Esta revisão conferiu documentação, estrutura e configurações; não reexecutou o produto nem atribui percentual humano/IA, horas de trabalho ou domínio autônomo de todas as bibliotecas. Autoria por arquivo, prompts, modelos e versões usados em cada sessão histórica não estão integralmente registrados. Uso de uma ferramenta com assistência não equivale a certificação nela.
+
+**IMPLEMENTADO** requer código identificável; **TESTADO** requer execução identificada; **APROVADO** e **HOMOLOGADO** exigem aceite humano explícito para o escopo correspondente. CI verde não substitui esses aceites.
