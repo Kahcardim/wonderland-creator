@@ -65,3 +65,33 @@ test('mantém controles e carrossel utilizáveis em 390 px', async ({ page }) =>
   await expect(page.getByRole('button', { name: 'Página 2: Página 4' })).toHaveAttribute('aria-current', 'page')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
 })
+
+test('retoca uma área com o carimbo e preserva os pixels da amostra', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Projetos', exact: true }).click()
+  await page.getByRole('button', { name: 'Criar projeto' }).click()
+  const png = await page.evaluate(() => {
+    const image = document.createElement('canvas')
+    image.width = image.height = 200
+    const ctx = image.getContext('2d')
+    ctx.fillStyle = '#ff0000'
+    ctx.fillRect(0, 0, 100, 200)
+    ctx.fillStyle = '#00ff00'
+    ctx.fillRect(100, 0, 100, 200)
+    return image.toDataURL().split(',')[1]
+  })
+  await page.locator('input[type=file]').setInputFiles({ name: 'amostra.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+  await page.getByRole('button', { name: 'Remover objeto' }).click()
+  const bounds = await page.locator('.pointer').boundingBox()
+  const sourceX = bounds.x + bounds.width * 440 / 1080
+  const targetX = bounds.x + bounds.width * 640 / 1080
+  const y = bounds.y + bounds.height / 2
+  await page.mouse.click(sourceX, y)
+  await page.mouse.click(targetX, y)
+  const getRed = position => page.locator('.sheet canvas').first().evaluate((el, x) => (
+    el.getContext('2d').getImageData(Math.floor(el.width * x / 1080), Math.floor(el.height / 2), 1, 1).data[0]
+  ), position)
+  await expect.poll(() => getRed(640)).toBe(255)
+  await expect.poll(() => getRed(440)).toBe(255)
+  await expect.poll(() => getRed(590)).toBe(0)
+})

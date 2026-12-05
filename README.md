@@ -26,7 +26,7 @@ Use PowerShell no Windows com `$env:ONNXRUNTIME_NODE_INSTALL = "skip"` antes de 
 
 ## Arquitetura
 
-React e Vite organizam a interface. Canvas 2D usa a mesma composição para a edição, miniaturas e exportação. IndexedDB salva cada projeto no dispositivo e o histórico recente de edições fica em memória. Fotos importadas são limitadas a 30 MB e redimensionadas para até 3072 px no maior lado para reduzir a pressão de memória em celulares. Na primeira execução do recorte, o navegador baixa o modelo quantizado e o runtime. As fotos são processadas no Web Worker do navegador.
+React e Vite organizam a interface. Canvas 2D usa a mesma composição para a edição, miniaturas e exportação. IndexedDB salva cada projeto no dispositivo e o histórico recente de edições fica em memória. Fotos importadas são limitadas a 30 MB e redimensionadas para até 3072 px no maior lado para reduzir a pressão de memória em celulares. Na primeira execução do recorte, o navegador carrega o runtime distribuído com o editor e baixa aproximadamente 44 MB de pesos do Hugging Face. As fotos são processadas no Web Worker do navegador.
 
 **Backend em standby**. Vercel Functions em Node.js é a escolha inicial para API de sincronização, compartilhamento autenticado e encaminhamento de tarefas, com cobrança vinculada ao uso conforme o plano. A rota `GET /api/health` está pronta para um futuro deploy. Edição, salvamento local e exportação independem da API. Para inpainting pesado, a opção avaliada é um worker de GPU sob demanda, como Modal, com `min_containers=0`. O carimbo desta versão é retoque manual.
 
