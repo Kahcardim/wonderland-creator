@@ -1,0 +1,170 @@
+import { zip } from 'fflate'
+
+export function canvasOf(w, h) {
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(w))
+  canvas.height = Math.max(1, Math.round(h))
+  return canvas
+}
+
+const cache = new Map()
+export function imageOf(src) {
+  if (!cache.has(src)) {
+    if (cache.size >= 12) cache.delete(cache.keys().next().value)
+    const loading = new Promise((resolve, reject) => {
+      const image = new Image()
+      image.onload = () => resolve(image)
+      image.onerror = () => reject(new Error('Não foi possível carregar a imagem.'))
+      image.src = src
+    })
+    cache.set(src, loading)
+    loading.catch(() => { if (cache.get(src) === loading) cache.delete(src) })
+  }
+  return cache.get(src)
+}
+
+export function sourceRect(layer, image) {
+  const insetX = (layer.cropX || 0) / 100
+  const insetY = (layer.cropY || 0) / 100
+  const availableW = image.width * (1 - 2 * insetX)
+  const availableH = image.height * (1 - 2 * insetY)
+  const scale = Math.max(layer.w / availableW, layer.h / availableH)
+  const w = layer.w / scale
+  const h = layer.h / scale
+  return { x: (image.width - w) / 2, y: (image.height - h) / 2, w, h }
+}
+
+export function localPoint(layer, point) {
+  const radians = -layer.angle * Math.PI / 180
+  const x = point.x - layer.x - layer.w / 2
+  const y = point.y - layer.y - layer.h / 2
+  return { x: x * Math.cos(radians) - y * Math.sin(radians) + layer.w / 2,
+    y: x * Math.sin(radians) + y * Math.cos(radians) + layer.h / 2 }
+}
+
+export function drawPage(canvas, page, w, h, images) {
+  const ctx = canvas.getContext('2d')
+  ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0)
+  ctx.clearRect(0, 0, w, h)
+  if (page.background) {
+    ctx.fillStyle = page.background
+    ctx.fillRect(0, 0, w, h)
+  }
+  for (const layer of page.layers) {
+    if (layer.hidden) continue
+    ctx.save()
+    ctx.globalAlpha = layer.opacity / 100
+    ctx.translate(layer.x + layer.w / 2, layer.y + layer.h / 2)
+    ctx.rotate(layer.angle * Math.PI / 180)
+    ctx.translate(-layer.w / 2, -layer.h / 2)
+    ctx.fillStyle = layer.color
+    if (layer.kind === 'image' && images.has(layer.src)) {
+      const image = images.get(layer.src)
+      const source = sourceRect(layer, image)
+      ctx.filter = `brightness(${layer.brightness}%) contrast(${layer.contrast}%) saturate(${layer.saturation}%)`
+      ctx.drawImage(image, source.x, source.y, source.w, source.h, 0, 0, layer.w, layer.h)
+    }
+    if (layer.kind === 'gradient') {
+      const shade = ctx.createLinearGradient(0, 0, 0, layer.h)
+      shade.addColorStop(0, layer.color + '66')
+      shade.addColorStop(0.42, layer.color + '00')
+      shade.addColorStop(1, layer.color + 'ee')
+      ctx.fillStyle = shade
+      ctx.fillRect(0, 0, layer.w, layer.h)
+    }
+    if (layer.kind === 'shape') ctx.fillRect(0, 0, layer.w, layer.h)
+    if (layer.kind === 'text') {
+      ctx.font = `${layer.weight} ${layer.size}px "Space Grotesk", sans-serif`
+      ctx.textBaseline = 'top'
+      layer.text.split('\n').forEach((line, index) => ctx.fillText(line, 0, index * layer.size * .97, layer.w))
+    }
+    ctx.restore()
+  }
+}
+
+export async function preload(page) {
+  const sources = [...new Set(page.layers.filter(layer => layer.src && !layer.hidden).map(layer => layer.src))]
+  const promises = await Promise.allSettled(sources.map(imageOf))
+  return new Map(promises.flatMap((result, index) => result.status === 'fulfilled' ? [[sources[index], result.value]] : []))
+}
+
+export async function importPhoto(file) {
+  if (!['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif', 'image/bmp'].includes(file.type)) {
+    throw new Error('Selecione uma foto JPEG, PNG, WebP, AVIF, GIF ou BMP.')
+  }
+  if (file.size > 30 * 1024 ** 2) throw new Error('O limite por imagem é de 30 MB.')
+  const url = URL.createObjectURL(file)
+  try {
+    const image = await imageOf(url)
+    const ratio = Math.min(1, 3072 / Math.max(image.width, image.height))
+    const canvas = canvasOf(image.width * ratio, image.height * ratio)
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height)
+    const mime = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png'
+    return { src: canvas.toDataURL(mime, .94), width: canvas.width, height: canvas.height }
+  } finally {
+    cache.delete(url)
+    URL.revokeObjectURL(url)
+  }
+}
+
+export function applyBrush(image, points, size, offset) {
+  const canvas = canvasOf(image.width, image.height)
+  const ctx = canvas.getContext('2d')
+  ctx.drawImage(image, 0, 0)
+  const mask = canvasOf(image.width, image.height)
+  const brush = mask.getContext('2d')
+  brush.lineWidth = size
+  brush.lineCap = 'round'
+  brush.lineJoin = 'round'
+  brush.beginPath()
+  brush.moveTo(points[0].x, points[0].y)
+  for (const point of points.slice(1)) brush.lineTo(point.x, point.y)
+  if (points.length === 1) brush.lineTo(points[0].x + .01, points[0].y)
+  brush.stroke()
+  if (offset) {
+    // Restrict replacement to pixels for which the source has coverage.
+    brush.globalCompositeOperation = 'source-in'
+    brush.drawImage(image, offset.x, offset.y)
+    ctx.drawImage(mask, 0, 0)
+  } else {
+    ctx.globalCompositeOperation = 'destination-out'
+    ctx.drawImage(mask, 0, 0)
+  }
+  return canvas.toDataURL()
+}
+
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob)
+  const link = Object.assign(document.createElement('a'), { href: url, download: name })
+  document.body.append(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1500)
+}
+
+export async function exportPages(project, pages, dimensions, format) {
+  const [w, h] = dimensions
+  const filename = project.name.normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'wonderland'
+  const files = {}
+  await document.fonts.ready
+  for (const page of pages) {
+    const images = await preload(page)
+    if (page.layers.some(layer => layer.src && !layer.hidden && !images.has(layer.src))) throw new Error('Alguma imagem não pôde ser carregada para exportar.')
+    const canvas = canvasOf(w, h)
+    drawPage(canvas, page, w, h, images)
+    if (format === 'jpeg' && !page.background) {
+      const ctx = canvas.getContext('2d')
+      ctx.globalCompositeOperation = 'destination-over'
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(0, 0, w, h)
+    }
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/' + format, .94))
+    if (!blob || blob.type !== 'image/' + format) throw new Error('Este navegador não oferece o formato escolhido.')
+    const index = project.pages.indexOf(page) + 1
+    const name = `${filename}-${String(index).padStart(2, '0')}.${format === 'jpeg' ? 'jpg' : format}`
+    if (pages.length === 1) return saveBlob(blob, name)
+    files[name] = new Uint8Array(await blob.arrayBuffer())
+  }
+  const archive = await new Promise((resolve, reject) => zip(files, { level: 0 }, (error, result) => error ? reject(error) : resolve(result)))
+  saveBlob(new Blob([archive], { type: 'application/zip' }), filename + '.zip')
+}

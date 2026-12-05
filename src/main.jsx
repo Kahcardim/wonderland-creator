@@ -1,0 +1,692 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Brush, ChevronDown, Copy, Download, Eraser,
+  Eye, EyeOff, ImagePlus, Layers3, Lock, Maximize, Minus, MousePointer2, Plus, Redo2,
+  RotateCcw, ScanLine, SlidersHorizontal, Sparkles, Square, Stamp, Trash2, Type, Undo2,
+  Unlock, X,
+} from 'lucide-react'
+import '@fontsource-variable/inter'
+import '@fontsource/space-grotesk/700.css'
+import { adjustments, blankProject, demoProject, formats, listProjects, loadProject, newLayer, newPage, saveProject, uid } from './project'
+import { applyBrush, drawPage, exportPages, imageOf, importPhoto, localPoint, preload, sourceRect } from './raster'
+import './style.css'
+
+const tools = [
+  ['select', MousePointer2, 'Selecionar'],
+  ['import', ImagePlus, 'Importar'],
+  ['text', Type, 'Texto'],
+  ['shape', Square, 'Forma'],
+  ['cutout', Sparkles, 'Tirar fundo'],
+  ['erase', Eraser, 'Borracha'],
+  ['clone', Stamp, 'Remover objeto'],
+]
+const kindIcons = { image: ImagePlus, text: Type, gradient: ScanLine, shape: Square }
+
+function IconButton({ icon: Icon, label, className = '', ...props }) {
+  return <button type="button" aria-label={label} title={label} className={'icon-button ' + className} {...props}><Icon size={16}/></button>
+}
+
+function Artboard({ page, width, height, size, ...props }) {
+  const canvas = useRef(null)
+  const images = useRef(new Map())
+  const sources = [...new Set(page.layers.filter(layer => layer.src && !layer.hidden).map(layer => layer.src))]
+  const stableSources = useRef(sources)
+  if (sources.length !== stableSources.current.length || sources.some((src, index) => src !== stableSources.current[index])) {
+    stableSources.current = sources
+  }
+  const latest = useRef(null)
+  latest.current = { page, width, height }
+  const render = () => {
+    if (canvas.current) {
+      const { page, width, height } = latest.current
+      drawPage(canvas.current, page, width, height, images.current)
+    }
+  }
+  useEffect(() => {
+    let stale = false
+    Promise.all([preload(latest.current.page), document.fonts.load('700 100px "Space Grotesk"')]).then(([result]) => {
+      if (!stale) { images.current = result; render() }
+    }).catch(() => {})
+    return () => { stale = true }
+  }, [stableSources.current])
+  useLayoutEffect(render, [page, size, width, height])
+  return <canvas ref={canvas} width={Math.max(1, Math.ceil(size))} height={Math.max(1, Math.ceil(size * height / width))} {...props}/>
+}
+
+function Field({ label, value, onCommit, min, max }) {
+  const [draft, setDraft] = useState(value)
+  useEffect(() => setDraft(value), [value])
+  return <label className="field"><span>{label}</span><input type="number" min={min} max={max} value={draft}
+    onChange={event => setDraft(event.target.value)}
+    onBlur={() => {
+      const next = draft === '' ? value : Math.min(max, Math.max(min, Number(draft)))
+      setDraft(next)
+      if (next !== value) onCommit(next)
+    }}
+    onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}
+  /></label>
+}
+
+function Range({ label, value, onDraft, onCommit, min = 0, max = 200 }) {
+  const [draft, setDraft] = useState(value)
+  useEffect(() => setDraft(value), [value])
+  const finish = event => {
+    const next = Number(event.currentTarget.value)
+    if (next !== value) onCommit(next)
+  }
+  return <label className="range"><span>{label}<output>{draft}%</output></span>
+    <input type="range" min={min} max={max} value={draft} onChange={event => {
+      const next = Number(event.target.value)
+      setDraft(next)
+      onDraft?.(next)
+    }} onPointerUp={finish} onKeyUp={finish} onBlur={finish}/>
+  </label>
+}
+
+function App() {
+  const [project, setProject] = useState(demoProject)
+  const model = useRef(project)
+  const [pageId, setPageId] = useState(project.pages[0].id)
+  const [selectedId, setSelectedId] = useState(null)
+  const [tab, setTab] = useState('layers')
+  const [tool, setTool] = useState('select')
+  const [brushSize, setBrushSize] = useState(44)
+  const [sample, setSample] = useState(null)
+  const [sampling, setSampling] = useState(false)
+  const [zoom, setZoom] = useState(1)
+  const [fit, setFit] = useState(300)
+  const [draft, setDraft] = useState(null)
+  const [ready, setReady] = useState(false)
+  const [saved, setSaved] = useState('Abrindo projeto…')
+  const [message, setMessage] = useState('')
+  const [exporting, setExporting] = useState(false)
+  const [busy, setBusy] = useState('')
+  const [dialog, setDialog] = useState('')
+  const [format, setFormat] = useState('png')
+  const [exportScope, setExportScope] = useState('page')
+  const [recent, setRecent] = useState([])
+  const [newFormat, setNewFormat] = useState('retrato')
+  const history = useRef({ back: [], forward: [] })
+  const fileInput = useRef(null)
+  const stage = useRef(null)
+  const overlay = useRef(null)
+  const pointer = useRef(null)
+  const worker = useRef(null)
+  const workerTimer = useRef(0)
+  const modal = useRef(null)
+  const homeFocus = useRef(null)
+  const messageTimer = useRef(0)
+
+  const page = project.pages.find(item => item.id === pageId) ?? project.pages[0]
+  const index = project.pages.indexOf(page)
+  const [width, height, formatLabel] = formats[project.format]
+  const selected = page.layers.find(layer => layer.id === selectedId)
+  const imageSelected = selected?.kind === 'image' && !selected.locked && !selected.hidden
+  const visiblePage = draft && selected ? { ...page, layers: page.layers.map(layer => layer.id === selected.id ? { ...layer, ...draft } : layer) } : page
+  const size = Math.round(fit * zoom)
+
+  function notify(copy) {
+    setMessage(copy)
+    clearTimeout(messageTimer.current)
+    messageTimer.current = setTimeout(() => setMessage(''), 4600)
+  }
+
+  useEffect(() => {
+    loadProject().then(prior => {
+      if (prior && formats[prior.format] && prior.pages?.length) {
+        model.current = prior
+        setProject(prior)
+        setPageId(prior.pages[0].id)
+      }
+    }).catch(() => setSaved('Armazenamento indisponível')).finally(() => setReady(true))
+  }, [])
+  useEffect(() => {
+    if (!ready) return
+    let superseded = false
+    setSaved('Salvando…')
+    saveProject(project).then(() => {
+      if (!superseded) setSaved('Salvo no dispositivo')
+    }).catch(() => { if (!superseded) setSaved('Falha ao salvar') })
+    return () => { superseded = true }
+  }, [project, ready])
+  useLayoutEffect(() => {
+    const node = stage.current
+    const observer = new ResizeObserver(([entry]) => {
+      const { width: availableW, height: availableH } = entry.contentRect
+      setFit(Math.max(80, Math.min(availableW - 48, (availableH - 52) * width / height)))
+    })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [width, height])
+  useEffect(() => {
+    if (dialog === 'new') listProjects().then(setRecent).catch(() => setRecent([]))
+    if (dialog && !modal.current.open) {
+      homeFocus.current = document.activeElement
+      modal.current.showModal()
+    }
+    if (!dialog && modal.current.open) {
+      modal.current.close()
+      homeFocus.current?.focus()
+    }
+  }, [dialog])
+  useEffect(() => () => {
+    worker.current?.terminate()
+    clearTimeout(workerTimer.current)
+    clearTimeout(messageTimer.current)
+  }, [])
+
+  function commit(change) {
+    const before = model.current
+    const after = change(before)
+    if (before === after) return
+    history.current.back = [...history.current.back.slice(-19), before]
+    history.current.forward = []
+    model.current = after
+    setDraft(null)
+    setProject(after)
+  }
+
+  function openProject(next) {
+    history.current = { back: [], forward: [] }
+    model.current = next
+    setProject(next)
+    switchTo(next.pages[0].id)
+    setDialog('')
+  }
+
+  function travel(direction) {
+    const other = direction === 'back' ? 'forward' : 'back'
+    const snapshot = history.current[direction].pop()
+    if (!snapshot) return
+    history.current[other].push(model.current)
+    model.current = snapshot
+    setProject(snapshot)
+    setDraft(null)
+    setSample(null)
+  }
+
+  function updatePage(edit, target = page.id) {
+    commit(current => {
+      const old = current.pages.find(item => item.id === target)
+      if (!old) return current
+      const next = edit(old)
+      return old === next ? current : { ...current, pages: current.pages.map(item => item === old ? next : item) }
+    })
+  }
+
+  function patchLayer(patch, id = selectedId, target = page.id, source) {
+    updatePage(current => {
+      const layer = current.layers.find(item => item.id === id)
+      if (!layer || (source && layer.src !== source)) return current
+      return { ...current, layers: current.layers.map(item => item === layer ? { ...item, ...patch } : item) }
+    }, target)
+  }
+
+  function switchTo(id) {
+    setPageId(id)
+    setSelectedId(null)
+    setTool('select')
+    setDraft(null)
+    setSample(null)
+    setSampling(false)
+  }
+
+  function selectLayer(id) {
+    setSelectedId(id)
+    setSample(null)
+    setSampling(false)
+    setDraft(null)
+  }
+
+  function insertLayer(layer, target = page.id) {
+    updatePage(current => ({ ...current, layers: [...current.layers, layer] }), target)
+    selectLayer(layer.id)
+    setTool('select')
+    return layer
+  }
+
+  function moveItem(list, id, step) {
+    const items = [...list]
+    const from = items.findIndex(item => item.id === id)
+    const to = from + step
+    if (from < 0 || to < 0 || to >= items.length) return list
+    const [item] = items.splice(from, 1)
+    items.splice(to, 0, item)
+    return items
+  }
+
+  function changePage(kind, step) {
+    if (kind === 'move') {
+      commit(current => ({ ...current, pages: moveItem(current.pages, page.id, step) }))
+      return
+    }
+    if (kind === 'delete') {
+      if (project.pages.length === 1) return
+      const adjacent = project.pages[index + 1] ?? project.pages[index - 1]
+      commit(current => ({ ...current, pages: current.pages.filter(item => item.id !== page.id) }))
+      switchTo(adjacent.id)
+      return
+    }
+    if (project.pages.length >= 20) return notify('O carrossel comporta até 20 páginas.')
+    const newItem = kind === 'copy'
+      ? { ...page, id: uid(), name: page.name + ' · cópia', layers: page.layers.map(layer => ({ ...layer, id: uid() })) }
+      : newPage('Página ' + (project.pages.length + 1))
+    commit(current => ({ ...current, pages: [...current.pages.slice(0, index + 1), newItem, ...current.pages.slice(index + 1)] }))
+    switchTo(newItem.id)
+  }
+
+  function duplicateLayer() {
+    if (selected) insertLayer(newLayer(selected.kind, { ...selected, id: uid(), name: selected.name + ' · cópia', x: selected.x + 24, y: selected.y + 24, locked: false }))
+  }
+
+  function deleteLayer() {
+    if (!selected || selected.locked) return
+    updatePage(current => ({ ...current, layers: current.layers.filter(layer => layer.id !== selected.id) }))
+    selectLayer(null)
+  }
+
+  useEffect(() => {
+    function shortcut(event) {
+      if (dialog || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return
+      if (event.metaKey || event.ctrlKey) {
+        if (event.key.toLowerCase() === 'z') {
+          event.preventDefault()
+          travel(event.shiftKey ? 'forward' : 'back')
+        }
+        if (event.key.toLowerCase() === 'd' && selected) {
+          event.preventDefault()
+          duplicateLayer()
+        }
+      }
+      if (event.key === 'Delete') deleteLayer()
+      if (event.key === 'Escape') { setTool('select'); selectLayer(null) }
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  })
+
+  async function importFiles(files) {
+    if (!files.length) return
+    const target = page.id
+    const projectId = project.id
+    const layers = []
+    const errors = []
+    for (const file of files) {
+      try {
+        const photo = await importPhoto(file)
+        const scale = Math.min(width / photo.width, height / photo.height, 2)
+        const w = Math.round(photo.width * scale)
+        const h = Math.round(photo.height * scale)
+        layers.push(newLayer('image', { name: file.name, src: photo.src, original: photo.src, w, h, x: Math.round((width - w) / 2), y: Math.round((height - h) / 2), ...adjustments }))
+      } catch (error) { errors.push(error.message) }
+    }
+    if (layers.length && model.current.id === projectId && model.current.pages.some(item => item.id === target)) {
+      updatePage(current => ({ ...current, layers: [...current.layers, ...layers] }), target)
+      selectLayer(layers.at(-1).id)
+      setTab('layers')
+      setTool('select')
+    }
+    if (errors.length) notify(errors[0])
+  }
+
+  function cutout() {
+    if (!imageSelected || busy) return
+    const target = page.id
+    const { id, src } = selected
+    let done = false
+    setBusy('Carregando modelo de recorte…')
+    function finish(error) {
+      if (done) return
+      done = true
+      clearTimeout(workerTimer.current)
+      setBusy('')
+      if (error) {
+        worker.current?.terminate()
+        worker.current = null
+        notify(error)
+      }
+    }
+    try {
+      worker.current ??= new Worker(new URL('./segment.worker.js', import.meta.url), { type: 'module' })
+      worker.current.onerror = () => finish('O recorte automático falhou. Você pode usar a borracha manual.')
+      worker.current.onmessage = ({ data }) => {
+        if (done) return
+        if (data.error) return finish('Modelo indisponível. Confira sua conexão ou use a borracha manual.')
+        if (data.status) return setBusy(data.status)
+        const reader = new FileReader()
+        reader.onload = () => {
+          if (done) return
+          const layer = model.current.pages.find(item => item.id === target)?.layers.find(item => item.id === id)
+          if (layer?.src === src) {
+            patchLayer({ src: reader.result }, id, target, src)
+            notify('Fundo removido.')
+          } else notify('A imagem mudou durante o processamento.')
+          finish()
+        }
+        reader.onerror = () => finish('O recorte não pôde ser lido.')
+        reader.readAsDataURL(data.blob)
+      }
+      workerTimer.current = setTimeout(() => finish('O processamento excedeu o tempo limite.'), 180000)
+      // The worker resolves paths relative to its own bundle, so pass an absolute URL.
+      worker.current.postMessage({ src: new URL(src, window.location.href).href })
+    } catch { finish('Não foi possível iniciar o recorte automático.') }
+  }
+
+  function chooseTool(next) {
+    if (next === 'import') return fileInput.current.click()
+    if (next === 'cutout') return cutout()
+    if (next === 'text') {
+      insertLayer(newLayer('text', { name: 'Novo texto', text: 'Seu texto', w: Math.round(width * .82), h: 220, size: 100, weight: 700 }))
+      return setTab('adjust')
+    }
+    if (next === 'shape') {
+      insertLayer(newLayer('shape', { name: 'Retângulo', color: '#f4a6d3', w: 400, h: 350 }))
+      return setTab('adjust')
+    }
+    setTool(next)
+    setSample(null)
+    setSampling(next === 'clone')
+  }
+
+  function pointFrom(event) {
+    const bounds = event.currentTarget.getBoundingClientRect()
+    return { x: (event.clientX - bounds.left) * width / bounds.width, y: (event.clientY - bounds.top) * height / bounds.height }
+  }
+
+  function begin(event) {
+    if (event.button !== 0) return
+    const point = pointFrom(event)
+    if (tool !== 'select') {
+      if (!imageSelected) return
+      const local = localPoint(selected, point)
+      if (local.x < 0 || local.x > selected.w || local.y < 0 || local.y > selected.h) return
+      if (tool === 'clone' && (sampling || event.altKey || !sample)) {
+        setSample(local)
+        setSampling(false)
+        return
+      }
+      pointer.current = { points: [point] }
+      paintTrail(point, point)
+    } else {
+      const layer = page.layers.findLast(candidate => {
+        if (candidate.hidden || candidate.locked) return false
+        const local = localPoint(candidate, point)
+        return local.x >= 0 && local.x <= candidate.w && local.y >= 0 && local.y <= candidate.h
+      })
+      selectLayer(layer?.id ?? null)
+      if (!layer) return
+      pointer.current = { point, layer, x: layer.x, y: layer.y }
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function paintTrail(from, to) {
+    const ctx = overlay.current.getContext('2d')
+    ctx.setTransform(overlay.current.width / width, 0, 0, overlay.current.height / height, 0, 0)
+    ctx.strokeStyle = '#f7a8e2'
+    ctx.lineWidth = brushSize
+    ctx.lineJoin = ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(from.x, from.y)
+    ctx.lineTo(to.x + .001, to.y)
+    ctx.stroke()
+  }
+
+  function move(event) {
+    const entry = pointer.current
+    if (!entry) return
+    const point = pointFrom(event)
+    if (entry.points) {
+      paintTrail(entry.points.at(-1), point)
+      entry.points.push(point)
+      return
+    }
+    entry.x = Math.round(entry.layer.x + point.x - entry.point.x)
+    entry.y = Math.round(entry.layer.y + point.y - entry.point.y)
+    setDraft({ x: entry.x, y: entry.y })
+  }
+
+  async function end(event) {
+    const entry = pointer.current
+    if (!entry) return
+    pointer.current = null
+    setDraft(null)
+    const ctx = overlay.current.getContext('2d')
+    ctx.resetTransform()
+    ctx.clearRect(0, 0, overlay.current.width, overlay.current.height)
+    if (event.type === 'pointercancel') return
+    if (entry.layer) {
+      if (entry.x !== entry.layer.x || entry.y !== entry.layer.y) patchLayer({ x: entry.x, y: entry.y }, entry.layer.id)
+      return
+    }
+    if (!imageSelected) return
+    try {
+      const image = await imageOf(selected.src)
+      const area = sourceRect(selected, image)
+      const mapped = point => ({ x: area.x + point.x / selected.w * area.w, y: area.y + point.y / selected.h * area.h })
+      const points = entry.points.map(point => mapped(localPoint(selected, point)))
+      const origin = tool === 'clone' && sample ? mapped(sample) : null
+      const offset = origin && { x: points[0].x - origin.x, y: points[0].y - origin.y }
+      const src = applyBrush(image, points, brushSize * area.w / selected.w, offset)
+      patchLayer({ src }, selected.id, page.id, selected.src)
+    } catch (error) { notify(error.message) }
+  }
+
+  const selection = selected && !selected.hidden ? { ...selected, ...draft } : null
+  const forPosition = (property, max, min = 0) => ({
+    value: selected[property], min, max,
+    onCommit: value => patchLayer({ [property]: value }),
+  })
+  const forRange = property => ({
+    value: selected[property] || 0,
+    onDraft: value => setDraft({ [property]: value }),
+    onCommit: value => patchLayer({ [property]: value }),
+  })
+
+  return <div className="app" inert={!ready ? true : undefined}>
+    <header className="topbar">
+      <div className="brand"><span className="brand-mark"><Sparkles size={22}/></span><div><strong>Wonderland <em>Creator</em></strong><small>ALICE STUDIO</small></div></div>
+      <div className="document"><input aria-label="Nome do projeto" key={project.name} defaultValue={project.name} maxLength={90}
+        onBlur={event => {
+          const name = event.target.value.trim()
+          if (name && name !== project.name) commit(current => ({ ...current, name }))
+          else event.target.value = project.name
+        }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}/><span><i/> {saved}</span></div>
+      <div className="top-actions">
+        <div className="history"><IconButton icon={Undo2} label="Desfazer" onClick={() => travel('back')} disabled={!history.current.back.length}/>
+          <IconButton icon={Redo2} label="Refazer" onClick={() => travel('forward')} disabled={!history.current.forward.length}/></div>
+        <button className="quiet new" aria-label="Projetos" title="Projetos" onClick={() => { setNewFormat(project.format); setDialog('new') }}><Plus size={16}/> <span>Projetos</span></button>
+        <button className="primary" disabled={exporting} onClick={() => setDialog('export')}><Download size={17}/> Exportar</button>
+      </div>
+    </header>
+
+    <main className="studio">
+      <nav className="rail" aria-label="Ferramentas">
+        {tools.map(([id, Icon, label]) => <button key={id} className={tool === id ? 'tool active' : 'tool'} title={label}
+          aria-pressed={['select', 'erase', 'clone'].includes(id) ? tool === id : undefined}
+          onClick={() => chooseTool(id)} disabled={['cutout', 'erase', 'clone'].includes(id) && (!imageSelected || (id === 'cutout' && !!busy))}>
+          <Icon size={20}/><span>{label}</span>
+        </button>)}
+      </nav>
+
+      <section className="work" aria-label="Área de edição" onDragOver={event => event.preventDefault()} onDrop={event => {
+        event.preventDefault()
+        importFiles([...event.dataTransfer.files])
+      }}>
+        <div className="workbar">
+          <span className="work-name"><Layers3 size={16}/><strong>Prancheta</strong></span>
+          <label className="format"><select aria-label="Formato do projeto" value={project.format} onChange={event => {
+            const target = event.target.value
+            const [nextW, nextH] = formats[target]
+            const ratio = Math.min(nextW / width, nextH / height)
+            const dx = (nextW - width * ratio) / 2
+            const dy = (nextH - height * ratio) / 2
+            commit(current => ({ ...current, format: target, pages: current.pages.map(item => ({ ...item, layers: item.layers.map(layer => ({
+              ...layer, x: Math.round(layer.x * ratio + dx), y: Math.round(layer.y * ratio + dy),
+              w: Math.max(1, Math.round(layer.w * ratio)), h: Math.max(1, Math.round(layer.h * ratio)),
+              ...(layer.kind === 'text' ? { size: Math.max(1, Math.round(layer.size * ratio)) } : {}),
+            })) })) }))
+          }}>{Object.entries(formats).map(([key, [, , label]]) => <option key={key} value={key}>{label}</option>)}</select><ChevronDown size={13}/></label>
+          <span className="resolution">{width} × {height} px</span>
+          <div className="zoom"><IconButton icon={Minus} label="Diminuir zoom" disabled={zoom <= .5} onClick={() => setZoom(Math.max(.5, zoom - .25))}/>
+            <output>{Math.round(size / width * 100)}%</output><IconButton icon={Plus} label="Aumentar zoom" disabled={zoom >= 2.5} onClick={() => setZoom(Math.min(2.5, zoom + .25))}/>
+            <IconButton icon={Maximize} label="Ajustar à tela" onClick={() => setZoom(1)}/></div>
+        </div>
+        {['erase', 'clone'].includes(tool) && <div className="brushbar"><Brush size={16}/><label>Pincel <input aria-label="Tamanho do pincel" type="range" min="8" max="180" value={brushSize} onChange={event => setBrushSize(Number(event.target.value))}/></label>
+          {tool === 'clone' && <button className="quiet" onClick={() => setSampling(true)}>{sampling ? 'Toque na área de origem' : 'Escolher origem'}</button>}
+          <IconButton icon={X} label="Sair do pincel" onClick={() => setTool('select')}/>
+        </div>}
+        <div className="stage" ref={stage}>
+          <div className="stage-inner">
+            <div className="sheet-frame">
+              <div className="sheet-caption"><span>{page.name}</span><span>{String(index + 1).padStart(2, '0')} / {String(project.pages.length).padStart(2, '0')}</span></div>
+              <div className="sheet" style={{ width: size, height: size * height / width }}>
+                <Artboard page={visiblePage} width={width} height={height} size={Math.min(1800, size * Math.min(window.devicePixelRatio || 1, 2))} aria-label={'Prancheta: ' + page.name}/>
+                {selection && <div className="selection" style={{
+                  left: selection.x / width * 100 + '%', top: selection.y / height * 100 + '%',
+                  width: selection.w / width * 100 + '%', height: selection.h / height * 100 + '%',
+                  transform: 'rotate(' + selection.angle + 'deg)',
+                }}/>}
+                <canvas className={'pointer ' + tool} ref={overlay} width={size} height={Math.round(size * height / width)}
+                  onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={end}/>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <section className="pages" aria-label="Páginas do projeto">
+          <div className="page-heading"><div><Layers3 size={17}/><strong>Páginas</strong><span>{project.pages.length}</span></div>
+            <div><IconButton icon={ArrowLeft} label="Mover página para trás" disabled={index === 0} onClick={() => changePage('move', -1)}/>
+              <IconButton icon={ArrowRight} label="Mover página para frente" disabled={index === project.pages.length - 1} onClick={() => changePage('move', 1)}/>
+              <IconButton icon={Copy} label="Duplicar página" onClick={() => changePage('copy')}/>
+              <IconButton icon={Trash2} label="Remover página" disabled={project.pages.length === 1} onClick={() => changePage('delete')}/></div></div>
+          <div className="filmstrip">
+            {project.pages.map((item, pageIndex) => <button key={item.id} className={'thumb ' + (item.id === page.id ? 'active' : '')}
+              aria-label={`Página ${pageIndex + 1}: ${item.name}`} aria-current={item.id === page.id ? 'page' : undefined} onClick={() => switchTo(item.id)}>
+              <div><Artboard page={item} width={width} height={height} size={108} aria-hidden="true"/><b>{String(pageIndex + 1).padStart(2, '0')}</b></div><span>{item.name}</span>
+            </button>)}
+            <button className="add-page" onClick={() => changePage('new')}><Plus size={21}/> Nova página</button>
+          </div>
+        </section>
+      </section>
+
+      <aside className="inspector" aria-label="Propriedades">
+        <div className="tabs" aria-label="Painéis">
+          <button className={tab === 'layers' ? 'active' : ''} aria-pressed={tab === 'layers'} onClick={() => setTab('layers')}><Layers3 size={16}/> Camadas</button>
+          <button className={tab === 'adjust' ? 'active' : ''} aria-pressed={tab === 'adjust'} onClick={() => setTab('adjust')}><SlidersHorizontal size={16}/> Ajustes</button>
+        </div>
+        {tab === 'layers' ? <div className="panel-body">
+          <div className="panel-title"><strong>Camadas da página</strong><span>{page.layers.length}</span></div>
+          {page.layers.length === 0 && <p className="muted">Importe uma foto ou adicione texto para começar.</p>}
+          {[...page.layers].reverse().map(layer => {
+            const Icon = kindIcons[layer.kind]
+            return <div key={layer.id} className={'layer-row ' + (selected?.id === layer.id ? 'active' : '')}>
+              <button title={layer.name} aria-pressed={selected?.id === layer.id} onClick={() => { selectLayer(layer.id); setTool('select') }} className="layer-name"><span className={'layer-symbol ' + layer.kind}><Icon size={16}/></span><span>{layer.name}</span></button>
+              <IconButton icon={layer.hidden ? EyeOff : Eye} label={(layer.hidden ? 'Mostrar ' : 'Ocultar ') + layer.name} onClick={() => patchLayer({ hidden: !layer.hidden }, layer.id)}/>
+              <IconButton icon={layer.locked ? Lock : Unlock} label={(layer.locked ? 'Desbloquear ' : 'Bloquear ') + layer.name} onClick={() => patchLayer({ locked: !layer.locked }, layer.id)}/>
+            </div>
+          })}
+          <div className="layer-actions">
+            <IconButton icon={ArrowUp} label="Subir camada" disabled={!selected || page.layers.at(-1) === selected} onClick={() => updatePage(current => ({ ...current, layers: moveItem(current.layers, selected.id, 1) }))}/>
+            <IconButton icon={ArrowDown} label="Descer camada" disabled={!selected || page.layers[0] === selected} onClick={() => updatePage(current => ({ ...current, layers: moveItem(current.layers, selected.id, -1) }))}/>
+            <IconButton icon={Copy} label="Duplicar camada" disabled={!selected} onClick={duplicateLayer}/>
+            <IconButton icon={Trash2} label="Remover camada" disabled={!selected || selected.locked} onClick={deleteLayer}/>
+          </div>
+          <section className="controls page-settings"><h2>Página</h2>
+            <label className="stacked">Nome<input key={page.id + page.name} defaultValue={page.name} maxLength={50} onBlur={event => {
+              const name = event.target.value.trim()
+              if (name && name !== page.name) updatePage(item => ({ ...item, name }))
+              else event.target.value = page.name
+            }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}/></label>
+            <label className="color-field">Cor de fundo<input type="color" value={page.background || '#19152c'} onChange={event => {
+              const background = event.target.value
+              updatePage(item => ({ ...item, background }))
+            }}/></label>
+            <label className="toggle"><input type="checkbox" checked={!page.background} onChange={event => {
+              const background = event.target.checked ? null : '#19152c'
+              updatePage(item => ({ ...item, background }))
+            }}/> Fundo transparente</label>
+          </section>
+        </div> : <div className="panel-body">
+          <div className="panel-title"><strong>{selected?.name || 'Ajustes da camada'}</strong></div>
+          {!selected && <p className="muted">Selecione uma camada na prancheta ou no painel Camadas.</p>}
+          {selected?.locked && <p className="muted">Desbloqueie a camada para editar.</p>}
+          {selected && !selected.locked && <div className="controls" key={selected.id}>
+            {selected.kind === 'text' && <>
+              <label className="stacked">Texto<textarea key={selected.text} defaultValue={selected.text} maxLength={500} onBlur={event => {
+                if (selected.text !== event.target.value) patchLayer({ text: event.target.value })
+              }}/></label>
+              <Field label="Tamanho" {...forPosition('size', 450, 8)}/>
+            </>}
+            {selected.kind !== 'image' && <label className="color-field">Cor<input type="color" value={selected.color}
+              onChange={event => patchLayer({ color: event.target.value })}/></label>}
+            <h2>Transformação</h2>
+            <div className="fields"><Field label="X" {...forPosition('x', 4000, -4000)}/><Field label="Y" {...forPosition('y', 4000, -4000)}/>
+              <Field label="Largura" {...forPosition('w', 6000, 1)}/><Field label="Altura" {...forPosition('h', 6000, 1)}/></div>
+            <Field label="Rotação (°)" {...forPosition('angle', 360, -360)}/>
+            <Range label="Opacidade" max={100} {...forRange('opacity')}/>
+            {selected.kind === 'image' && <>
+              <h2>Foto</h2>
+              <div className="presets">{[
+                ['Original', adjustments], ['Vivo', { saturation: 145, brightness: 108, contrast: 116 }],
+                ['P&B', { saturation: 0, brightness: 100, contrast: 115 }],
+              ].map(([label, value]) => <button className="quiet" key={label} onClick={() => patchLayer(value)}>{label}</button>)}</div>
+              <Range label="Brilho" {...forRange('brightness')}/><Range label="Contraste" {...forRange('contrast')}/><Range label="Saturação" {...forRange('saturation')}/>
+              <h2>Recorte central</h2>
+              <Range label="Horizontal" max={45} {...forRange('cropX')}/><Range label="Vertical" max={45} {...forRange('cropY')}/>
+              {selected.src !== selected.original && <button className="quiet restore" onClick={() => patchLayer({ src: selected.original })}><RotateCcw size={15}/> Restaurar pixels originais</button>}
+            </>}
+          </div>}
+        </div>}
+        <footer className="inspector-footer"><span className="signal"/> {busy || 'Processamento local'}</footer>
+      </aside>
+    </main>
+    <input type="file" ref={fileInput} multiple accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/bmp" hidden onChange={event => {
+      importFiles([...event.target.files])
+      event.target.value = ''
+    }}/>
+    <div role="status" className={message || busy ? 'toast show' : 'toast'}>{message || busy}</div>
+    <dialog ref={modal} onCancel={event => { event.preventDefault(); setDialog('') }}>
+      <div className="modal-head"><h2>{dialog === 'new' ? 'Novo projeto' : 'Exportar projeto'}</h2><IconButton icon={X} label="Fechar" onClick={() => setDialog('')}/></div>
+      {dialog === 'new' ? <>
+        <label className="stacked">Formato<select value={newFormat} onChange={event => setNewFormat(event.target.value)}>
+          {Object.entries(formats).map(([key, [, , label]]) => <option key={key} value={key}>{label}</option>)}
+        </select></label>
+        <button className="primary" onClick={() => {
+          const next = blankProject('Projeto sem título', newFormat)
+          openProject(next)
+        }}><Plus size={17}/> Criar projeto</button>
+        {recent.length > 0 && <div className="recent">
+          <h3>Projetos no dispositivo</h3>
+          {recent.map(item => <button key={item.id} className="quiet" disabled={project.id === item.id} onClick={async () => {
+            try {
+              const next = await loadProject(item.id)
+              if (next) openProject(next)
+            } catch { notify('Não foi possível abrir o projeto.') }
+          }}>{item.name}</button>)}
+        </div>}
+      </> : <>
+        <label className="stacked">Páginas<select aria-label="Páginas" value={exportScope} onChange={event => setExportScope(event.target.value)}>
+          <option value="page">Só a página atual</option><option value="all">Todas as páginas</option>
+        </select></label>
+        <label className="stacked">Arquivo<select aria-label="Arquivo" value={format} onChange={event => setFormat(event.target.value)}>
+          <option value="png">PNG</option><option value="jpeg">JPG</option><option value="webp">WebP</option>
+        </select></label>
+        <p className="muted">{formatLabel} · {width} × {height} px{exportScope === 'all' && project.pages.length > 1 ? ' · ZIP numerado' : ''}</p>
+        <button className="primary" disabled={exporting} onClick={async () => {
+          setExporting(true)
+          setDialog('')
+          notify('Exportando…')
+          try {
+            await exportPages(project, exportScope === 'all' ? project.pages : [page], [width, height], format)
+            notify('Exportação concluída.')
+          } catch (error) { notify(error.message) }
+          finally { setExporting(false) }
+        }}><Download size={17}/> Baixar</button>
+      </>}
+    </dialog>
+  </div>
+}
+
+createRoot(document.getElementById('root')).render(<App/>)
