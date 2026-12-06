@@ -52,20 +52,58 @@ export function demoProject() {
   return { id: uid(), name: 'Além do Horizonte', format: 'retrato', pages: [cover, second, third] }
 }
 
+function openDatabase(name, initialize, version) {
+  return new Promise((resolve, reject) => {
+    const request = version === undefined ? indexedDB.open(name) : indexedDB.open(name, version)
+    let abandoned = false
+    function fail(message) {
+      abandoned = true
+      clearTimeout(timer)
+      reject(new Error(message))
+    }
+    const timer = setTimeout(() => fail('O navegador demorou para liberar o armazenamento.'), 2500)
+    request.onupgradeneeded = () => {
+      if (abandoned) request.transaction.abort()
+      else initialize(request.result)
+    }
+    request.onblocked = () => fail('Outra aba está usando uma versão anterior do armazenamento.')
+    request.onsuccess = () => {
+      clearTimeout(timer)
+      const db = request.result
+      if (abandoned) return db.close()
+      db.onversionchange = () => db.close()
+      resolve(db)
+    }
+    request.onerror = () => {
+      clearTimeout(timer)
+      reject(request.error)
+    }
+  })
+}
+
+function initializeProjects(db) {
+  if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects')
+  if (!db.objectStoreNames.contains('index')) db.createObjectStore('index', { keyPath: 'id' })
+}
+
 let dbPromise
 function database() {
-  dbPromise ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open('wonderland-creator', 3)
-    request.onupgradeneeded = () => {
-      const db = request.result
-      if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects')
-      if (!db.objectStoreNames.contains('index')) db.createObjectStore('index', { keyPath: 'id' })
-      if (!db.objectStoreNames.contains('favorites')) db.createObjectStore('favorites', { keyPath: 'id' })
-    }
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
+  dbPromise ??= openDatabase('wonderland-creator', initializeProjects).then(db => {
+    if (db.objectStoreNames.contains('index')) return db
+    const version = db.version + 1
+    db.close()
+    return openDatabase('wonderland-creator', initializeProjects, version)
   })
   return dbPromise
+}
+
+let favoritesPromise
+function favoritesDatabase() {
+  favoritesPromise ??= database().catch(() => null).then(db => {
+    if (db?.objectStoreNames.contains('favorites')) return db
+    return openDatabase('wonderland-creator-favorites', store => store.createObjectStore('favorites', { keyPath: 'id' }))
+  })
+  return favoritesPromise
 }
 
 export async function loadProject(id = 'current') {
@@ -107,7 +145,7 @@ export async function saveProject(project) {
 }
 
 export async function listFavorites() {
-  const db = await database()
+  const db = await favoritesDatabase()
   return new Promise((resolve, reject) => {
     const request = db.transaction('favorites').objectStore('favorites').getAll()
     request.onsuccess = () => resolve(request.result.sort((a, b) => b.created - a.created))
@@ -116,7 +154,7 @@ export async function listFavorites() {
 }
 
 export async function changeFavorite(id, item) {
-  const db = await database()
+  const db = await favoritesDatabase()
   return new Promise((resolve, reject) => {
     const transaction = db.transaction('favorites', 'readwrite')
     const store = transaction.objectStore('favorites')

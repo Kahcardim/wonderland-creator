@@ -294,6 +294,16 @@ test('monta um carrossel em lote e exporta as páginas escolhidas em ordem', asy
   await page.getByRole('combobox', { name: 'Direção' }).selectOption('horizontal')
   const png = await download()
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1080, 675])
+  await openExport()
+  await page.getByLabel('Páginas', { exact: true }).selectOption('page')
+  await page.getByLabel('Arquivo', { exact: true }).selectOption('jpeg')
+  const jpg = await download()
+  expect([...jpg.subarray(0, 3)]).toEqual([255, 216, 255])
+  await openExport()
+  await page.getByLabel('Arquivo', { exact: true }).selectOption('webp')
+  const webp = await download()
+  expect(webp.toString('ascii', 0, 4)).toBe('RIFF')
+  expect(webp.toString('ascii', 8, 12)).toBe('WEBP')
 })
 
 test('captura cor na prancheta e guarda logos para outros projetos após recarregar', async ({ page }) => {
@@ -365,4 +375,25 @@ test('guarda formas agrupadas, reutiliza e redimensiona uma camada', async ({ pa
   await page.getByRole('button', { name: 'Nova página' }).click()
   await page.getByRole('button', { name: 'Minha composição', exact: true }).click()
   await expect(page.locator('.selection')).toHaveCount(2)
+})
+
+test('abre o editor com outra aba usando a versão anterior do armazenamento', async ({ context, page }) => {
+  await page.route('**/db-fixture', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
+  await page.goto('/db-fixture')
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('wonderland-creator', 2)
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore('projects')
+      request.result.createObjectStore('index', { keyPath: 'id' })
+    }
+    request.onsuccess = () => { window.previousConnection = request.result; resolve() }
+    request.onerror = () => reject(request.error)
+  }))
+  const editor = await context.newPage()
+  await editor.goto('/#editor')
+  await expect(editor.getByText('Salvo no dispositivo')).toBeVisible()
+  await editor.getByRole('button', { name: 'Favoritos do estúdio' }).click()
+  await editor.getByRole('button', { name: 'Cores', exact: true }).click()
+  await editor.getByRole('button', { name: 'Guardar cor atual' }).click()
+  await expect(editor.getByRole('button', { name: '#19152c', exact: true })).toBeVisible()
 })
