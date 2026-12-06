@@ -15,6 +15,7 @@ export function DesignLibrary({ panel, setPanel, media, actions }) {
         <img alt="" src={asset.src}/>
         <div>
           <strong title={asset.name}>{asset.name}</strong>
+          {asset.width && asset.height && <small className="muted">{asset.width} × {asset.height} px</small>}
           <button className="quiet" onClick={() => actions.useMedia(asset)}>{actions.frameSelected ? 'Preencher moldura' : 'Adicionar à página'}</button>
           <button className="quiet" onClick={() => actions.background({ background: null, backgroundImage: asset.src })}>Usar como fundo</button>
         </div>

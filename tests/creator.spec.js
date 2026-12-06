@@ -143,3 +143,53 @@ test('insere um modelo, preenche a moldura pela biblioteca e exporta o fundo esc
   }, bytes.toString('base64'))
   expect(exportedPixels).toEqual([[255, 0, 0, 255], [245, 237, 224, 255]])
 })
+
+test('carrega fontes selecionadas e exporta em 2×', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Texto', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Fonte', exact: true }).selectOption('butler')
+  await page.getByRole('combobox', { name: 'Peso', exact: true }).selectOption('400')
+  await page.getByRole('textbox', { name: 'Texto', exact: true }).fill('Promoção Casa Góes')
+  await page.getByRole('combobox', { name: 'Fonte', exact: true }).focus()
+  await expect.poll(() => page.evaluate(() => [...document.fonts].some(font =>
+    font.family === 'Butler' && font.weight === '400' && font.status === 'loaded'
+  ))).toBe(true)
+  await page.getByRole('button', { name: 'Exportar', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Resolução', exact: true }).selectOption('2')
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Baixar' }).click()
+  const bytes = await readFile(await (await download).path())
+  expect(bytes.readUInt32BE(16)).toBe(2160)
+  expect(bytes.readUInt32BE(20)).toBe(2700)
+})
+
+test('preserva a imagem importada dentro do limite e informa a resolução', async ({ page }) => {
+  await page.goto('/')
+  const source = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 3400
+    canvas.height = 1400
+    return canvas.toDataURL('image/jpeg')
+  })
+  await page.getByRole('button', { name: 'Biblioteca', exact: true }).click()
+  await page.locator('[data-library-upload]').setInputFiles({
+    name: 'piscina-hd.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(source.split(',')[1], 'base64'),
+  })
+  await expect(page.getByText('3400 × 1400 px')).toBeVisible()
+  await page.getByText('Salvo no dispositivo').waitFor()
+  const saved = await page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('wonderland-creator', 2)
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const store = request.result.transaction('projects').objectStore('projects')
+      const current = store.get('current')
+      current.onsuccess = () => {
+        const project = store.get(current.result)
+        project.onsuccess = () => resolve(project.result.media[0].src)
+        project.onerror = () => reject(project.error)
+      }
+      current.onerror = () => reject(current.error)
+    }
+  }))
+  expect(saved === source).toBe(true)
+})

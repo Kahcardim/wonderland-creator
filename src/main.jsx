@@ -7,7 +7,8 @@ import {
   Unlock, X,
 } from 'lucide-react'
 import '@fontsource-variable/inter'
-import '@fontsource/space-grotesk/700.css'
+import { fontOf, fontRequests, fonts, loadFonts } from './typography'
+import butlerLicense from './assets/fonts/Butler-EULA.pdf?url'
 import { adjustments, blankProject, demoProject, formats, listProjects, loadProject, newLayer, newPage, saveProject, uid } from './project'
 import { applyBrush, drawPage, exportPages, imageOf, importPhoto, localPoint, pageSources, preload, sourceRect } from './raster'
 import { designPage, frames } from './design'
@@ -37,6 +38,7 @@ function Artboard({ page, width, height, size, ...props }) {
   if (sources.length !== stableSources.current.length || sources.some((src, index) => src !== stableSources.current[index])) {
     stableSources.current = sources
   }
+  const fontSignature = JSON.stringify(fontRequests(page))
   const latest = useRef(null)
   latest.current = { page, width, height }
   const render = () => {
@@ -47,11 +49,16 @@ function Artboard({ page, width, height, size, ...props }) {
   }
   useEffect(() => {
     let stale = false
-    Promise.all([preload(latest.current.page), document.fonts.load('700 100px "Space Grotesk"')]).then(([result]) => {
+    preload(latest.current.page).then(result => {
       if (!stale) { images.current = result; render() }
     }).catch(() => {})
     return () => { stale = true }
   }, [stableSources.current])
+  useEffect(() => {
+    let stale = false
+    loadFonts(JSON.parse(fontSignature)).then(() => { if (!stale) render() }).catch(() => {})
+    return () => { stale = true }
+  }, [fontSignature])
   useLayoutEffect(render, [page, size, width, height])
   return <canvas ref={canvas} width={Math.max(1, Math.ceil(size))} height={Math.max(1, Math.ceil(size * height / width))} {...props}/>
 }
@@ -86,6 +93,21 @@ function Range({ label, value, onDraft, onCommit, min = 0, max = 200 }) {
   </label>
 }
 
+function PhotoResolution({ layer }) {
+  const [loaded, setLoaded] = useState(null)
+  useEffect(() => {
+    let stale = false
+    imageOf(layer.src).then(image => { if (!stale) setLoaded({ src: layer.src, image }) }).catch(() => {})
+    return () => { stale = true }
+  }, [layer.src])
+  if (loaded?.src !== layer.src) return null
+  const { image } = loaded
+  const area = sourceRect(layer, image)
+  return <p className="muted">Imagem: {image.width} × {image.height} px.
+    {(area.w < layer.w - 1 || area.h < layer.h - 1) && ' O recorte está sendo ampliado e pode perder nitidez.'}
+  </p>
+}
+
 function App() {
   const [project, setProject] = useState(demoProject)
   const model = useRef(project)
@@ -108,6 +130,7 @@ function App() {
   const [dialog, setDialog] = useState('')
   const [format, setFormat] = useState('png')
   const [exportScope, setExportScope] = useState('page')
+  const [exportScale, setExportScale] = useState(1)
   const [recent, setRecent] = useState([])
   const [newFormat, setNewFormat] = useState('retrato')
   const history = useRef({ back: [], forward: [] })
@@ -666,6 +689,16 @@ function App() {
               <label className="stacked">Texto<textarea key={selected.text} defaultValue={selected.text} maxLength={500} onBlur={event => {
                 if (selected.text !== event.target.value) patchLayer({ text: event.target.value })
               }}/></label>
+              <label className="stacked">Fonte<select value={selected.fontFamily || 'space'} onChange={event => {
+                const fontFamily = event.target.value
+                const weights = fonts[fontFamily].weights
+                patchLayer({ fontFamily, weight: weights.includes(selected.weight) ? selected.weight : weights.at(-1) })
+              }}>{Object.entries(fonts).map(([id, font]) => <option key={id} value={id}>{font.family}</option>)}</select></label>
+              {fontOf(selected).author && <div className="font-credit"><a href={fontOf(selected).author} target="_blank" rel="noreferrer">Butler por Fabian De Smet</a> · <a href={butlerLicense} target="_blank" rel="noreferrer">Licença</a></div>}
+              <label className="stacked">Peso<select value={selected.weight || 700}
+                onChange={event => patchLayer({ weight: Number(event.target.value) })}>
+                {fontOf(selected).weights.map(weight => <option key={weight} value={weight}>{weight === 400 ? 'Regular' : 'Negrito'}</option>)}
+              </select></label>
               <Field label="Tamanho" {...forPosition('size', 450, 8)}/>
             </>}
             {selected.kind !== 'image' && <label className="color-field">Cor<input type="color" value={selected.color}
@@ -692,6 +725,7 @@ function App() {
             </>}
             {selected.src && <>
               <h2>Foto</h2>
+              <PhotoResolution layer={selected}/>
               <div className="presets">{[
                 ['Original', adjustments], ['Vivo', { saturation: 145, brightness: 108, contrast: 116 }],
                 ['P&B', { saturation: 0, brightness: 100, contrast: 115 }],
@@ -741,13 +775,17 @@ function App() {
         <label className="stacked">Arquivo<select aria-label="Arquivo" value={format} onChange={event => setFormat(event.target.value)}>
           <option value="png">PNG</option><option value="jpeg">JPG</option><option value="webp">WebP</option>
         </select></label>
-        <p className="muted">{formatLabel} · {width} × {height} px{exportScope === 'all' && project.pages.length > 1 ? ' · ZIP numerado' : ''}</p>
+        <label className="stacked">Resolução<select value={exportScale} onChange={event => setExportScale(Number(event.target.value))}>
+          <option value={1}>Original · {width} × {height} px</option>
+          <option value={2}>2× · {width * 2} × {height * 2} px</option>
+        </select></label>
+        <p className="muted">{formatLabel} · {width * exportScale} × {height * exportScale} px{exportScope === 'all' && project.pages.length > 1 ? ' · ZIP numerado' : ''}</p>
         <button className="primary" disabled={exporting} onClick={async () => {
           setExporting(true)
           setDialog('')
           notify('Exportando…')
           try {
-            await exportPages(project, exportScope === 'all' ? project.pages : [page], [width, height], format)
+            await exportPages(project, exportScope === 'all' ? project.pages : [page], [width, height], format, exportScale)
             notify('Exportação concluída.')
           } catch (error) { notify(error.message) }
           finally { setExporting(false) }

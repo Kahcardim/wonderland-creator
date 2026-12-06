@@ -1,0 +1,21 @@
+@font-face {
+  font-family: Butler;
+  src: url('./assets/fonts/Butler-Regular.woff2') format('woff2');
+  font-weight: 400;
+}
+@font-face {
+  font-family: Butler;
+  src: url('./assets/fonts/Butler-Bold.woff2') format('woff2');
+  font-weight: 700;
+}
+@font-face {
+  font-family: Effloresce;
+  src: url('./assets/fonts/Effloresce-Regular.otf') format('opentype');
+  font-weight: 400;
+}
+@font-face {
+  font-family: Effloresce;
+  src: url('./assets/fonts/Effloresce-Bold.otf') format('opentype');
+  font-weight: 700;
+}
+.font-credit { color: var(--muted); font-size: 11px; }

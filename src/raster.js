@@ -1,4 +1,5 @@
 import { zip } from 'fflate'
+import { fontRequests, fontSpec, loadFonts } from './typography'
 
 export function canvasOf(w, h) {
   const canvas = document.createElement('canvas')
@@ -70,6 +71,7 @@ export function drawPage(canvas, page, w, h, images) {
   const ctx = canvas.getContext('2d')
   ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0)
   ctx.clearRect(0, 0, w, h)
+  ctx.imageSmoothingQuality = 'high'
   if (page.background) {
     ctx.fillStyle = page.background
     if (page.backgroundEnd) {
@@ -127,7 +129,7 @@ export function drawPage(canvas, page, w, h, images) {
     }
     if (layer.kind === 'shape') ctx.fillRect(0, 0, layer.w, layer.h)
     if (layer.kind === 'text') {
-      ctx.font = `${layer.weight} ${layer.size}px "Space Grotesk", sans-serif`
+      ctx.font = fontSpec(layer) + (layer.fontFamily && layer.fontFamily !== 'space' ? ', serif' : ', sans-serif')
       ctx.textBaseline = 'top'
       ctx.textAlign = layer.align || 'left'
       const x = ctx.textAlign === 'center' ? layer.w / 2 : ctx.textAlign === 'right' ? layer.w : 0
@@ -143,6 +145,15 @@ export async function preload(page) {
   return new Map(promises.flatMap((result, index) => result.status === 'fulfilled' ? [[sources[index], result.value]] : []))
 }
 
+function originalData(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
+  })
+}
+
 export async function importPhoto(file) {
   if (!['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif', 'image/bmp'].includes(file.type)) {
     throw new Error('Selecione uma foto JPEG, PNG, WebP, AVIF, GIF ou BMP.')
@@ -151,9 +162,14 @@ export async function importPhoto(file) {
   const url = URL.createObjectURL(file)
   try {
     const image = await imageOf(url)
-    const ratio = Math.min(1, 3072 / Math.max(image.width, image.height))
+    const ratio = Math.min(1, 4096 / Math.max(image.width, image.height))
+    if (ratio === 1 && ['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(file.type)) {
+      return { src: await originalData(file), width: image.width, height: image.height }
+    }
     const canvas = canvasOf(image.width * ratio, image.height * ratio)
-    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height)
+    const ctx = canvas.getContext('2d')
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
     const mime = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png'
     return { src: canvas.toDataURL(mime, .94), width: canvas.width, height: canvas.height }
   } finally {
@@ -197,21 +213,21 @@ function saveBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1500)
 }
 
-export async function exportPages(project, pages, dimensions, format) {
+export async function exportPages(project, pages, dimensions, format, scale = 1) {
   const [w, h] = dimensions
   const filename = project.name.normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'wonderland'
   const files = {}
-  await document.fonts.ready
   for (const page of pages) {
-    const images = await preload(page)
+    const [images] = await Promise.all([preload(page), loadFonts(fontRequests(page))])
     if (pageSources(page).some(source => !images.has(source))) throw new Error('Alguma imagem não pôde ser carregada para exportar.')
-    const canvas = canvasOf(w, h)
+    const canvas = canvasOf(w * scale, h * scale)
     drawPage(canvas, page, w, h, images)
     if (format === 'jpeg' && !page.background) {
       const ctx = canvas.getContext('2d')
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
       ctx.globalCompositeOperation = 'destination-over'
       ctx.fillStyle = '#ffffff'
-      ctx.fillRect(0, 0, w, h)
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
     }
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/' + format, .94))
     if (!blob || blob.type !== 'image/' + format) throw new Error('Este navegador não oferece o formato escolhido.')
