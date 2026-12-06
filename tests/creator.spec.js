@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
 
 test('ordena e exporta o carrossel na resolução do projeto', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/#editor')
   await expect(page.getByText('Salvo no dispositivo')).toBeVisible()
   await page.getByRole('button', { name: 'Duplicar página' }).click()
   await expect(page.getByRole('button', { name: 'Página 2: Capa · cópia' })).toHaveAttribute('aria-current', 'page')
@@ -23,7 +23,7 @@ test('ordena e exporta o carrossel na resolução do projeto', async ({ page }) 
 })
 
 test('importa imagem, usa borracha, duplica camada e restaura com desfazer', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/#editor')
   await page.getByRole('button', { name: 'Projetos', exact: true }).click()
   await page.getByRole('button', { name: 'Criar projeto' }).click()
   await page.getByLabel('Fundo transparente').check()
@@ -59,7 +59,7 @@ test('importa imagem, usa borracha, duplica camada e restaura com desfazer', asy
 
 test('mantém controles e carrossel utilizáveis em 390 px', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/')
+  await page.goto('/#editor')
   await expect(page.getByRole('button', { name: 'Exportar', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Nova página' }).click()
   await expect(page.getByRole('button', { name: 'Página 2: Página 4' })).toHaveAttribute('aria-current', 'page')
@@ -67,7 +67,7 @@ test('mantém controles e carrossel utilizáveis em 390 px', async ({ page }) =>
 })
 
 test('retoca uma área com o carimbo e preserva os pixels da amostra', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/#editor')
   await page.getByRole('button', { name: 'Projetos', exact: true }).click()
   await page.getByRole('button', { name: 'Criar projeto' }).click()
   const png = await page.evaluate(() => {
@@ -97,7 +97,7 @@ test('retoca uma área com o carimbo e preserva os pixels da amostra', async ({ 
 })
 
 test('insere um modelo, preenche a moldura pela biblioteca e exporta o fundo escolhido', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/#editor')
   await page.getByRole('button', { name: 'Biblioteca', exact: true }).click()
   await page.getByRole('button', { name: 'Modelos', exact: true }).click()
   await page.getByRole('button', { name: 'Promoção de locação', exact: true }).click()
@@ -145,7 +145,7 @@ test('insere um modelo, preenche a moldura pela biblioteca e exporta o fundo esc
 })
 
 test('carrega fontes selecionadas e exporta em 2×', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/#editor')
   await page.getByRole('button', { name: 'Texto', exact: true }).click()
   await page.getByRole('combobox', { name: 'Fonte', exact: true }).selectOption('butler')
   await page.getByRole('combobox', { name: 'Peso', exact: true }).selectOption('400')
@@ -164,7 +164,7 @@ test('carrega fontes selecionadas e exporta em 2×', async ({ page }) => {
 })
 
 test('preserva a imagem importada dentro do limite e informa a resolução', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/#editor')
   const source = await page.evaluate(() => {
     const canvas = document.createElement('canvas')
     canvas.width = 3400
@@ -192,4 +192,56 @@ test('preserva a imagem importada dentro do limite e informa a resolução', asy
     }
   }))
   expect(saved === source).toBe(true)
+})
+
+test('a home cria modelos editáveis, lista recentes e mantém o projeto ao voltar', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Crie no Wonderland.' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Projetos recentes' })).toBeVisible()
+  await page.getByRole('button', { name: /Promoção de locação/ }).click()
+  await expect(page.getByRole('button', { name: 'Moldura da foto', exact: true })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Nome do projeto' })).toHaveValue('Promoção de locação')
+  const name = page.getByRole('textbox', { name: 'Nome do projeto' })
+  await name.fill('Campanha de dezembro')
+  await name.press('Enter')
+  await expect(page.getByText('Salvo no dispositivo')).toBeVisible()
+  await page.getByRole('button', { name: 'Início do Wonderland Creator' }).click()
+  await page.getByRole('button', { name: /Campanha de dezembro/ }).click()
+  await expect(page.getByRole('textbox', { name: 'Nome do projeto' })).toHaveValue('Campanha de dezembro')
+  await page.getByRole('button', { name: 'Início do Wonderland Creator' }).click()
+  await page.getByRole('button', { name: /Story vertical/ }).click()
+  await expect(page.getByRole('combobox', { name: 'Formato do projeto' })).toHaveValue('story')
+  await expect(page.getByRole('textbox', { name: 'Nome do projeto' })).toHaveValue('Projeto sem título')
+})
+
+test.describe('fluxo mobile com toque', () => {
+  test.use({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true })
+  test('abre Biblioteca na lateral, fecha ao aplicar e mantém páginas visíveis', async ({ page }) => {
+    await page.goto('/')
+    await page.getByRole('button', { name: /Além do Horizonte/ }).tap()
+    const tools = page.getByRole('navigation', { name: 'Ferramentas' })
+    const panel = page.getByRole('complementary', { name: 'Propriedades' })
+    const pages = page.getByRole('region', { name: 'Páginas do projeto' })
+    await expect(panel).toBeHidden()
+    await tools.getByRole('button', { name: 'Biblioteca' }).tap()
+    await expect(panel).toBeVisible()
+    await panel.getByRole('button', { name: 'Fundos', exact: true }).tap()
+    await panel.getByRole('button', { name: 'Rosa Alice' }).tap()
+    await expect(panel).toBeHidden()
+    await expect(pages).toBeInViewport()
+    await tools.getByRole('button', { name: 'Texto', exact: true }).tap()
+    await expect(panel.getByRole('textbox', { name: 'Texto', exact: true })).toBeVisible()
+    await panel.getByRole('button', { name: 'Fechar propriedades' }).tap()
+    await expect(panel).toBeHidden()
+    const dock = page.getByRole('button', { name: 'Redimensionar a área das páginas' })
+    const before = await pages.boundingBox()
+    await dock.focus()
+    await page.keyboard.press('ArrowUp')
+    const after = await pages.boundingBox()
+    expect(after.height).toBeGreaterThan(before.height)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
+    await page.setViewportSize({ width: 320, height: 640 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+    await expect(page.getByRole('button', { name: 'Exportar', exact: true })).toBeInViewport()
+  })
 })

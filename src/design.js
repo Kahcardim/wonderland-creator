@@ -1,4 +1,4 @@
-import { newLayer, newPage } from './project'
+import { blankProject, demoProject, formats, newLayer, newPage } from './project'
 
 export const frames = [
   ['rectangle', 'Retangular'], ['rounded', 'Arredondada'], ['oval', 'Oval'],
@@ -38,4 +38,26 @@ export function designPage(template, width, height) {
     text('Chamada', 'Consulte sua data', .9, 33),
   ]
   return page
+}
+
+export const homeModels = [
+  { id: 'venue', title: 'Apresentação do espaço', group: 'Espaço de festas', format: 'retrato' },
+  { id: 'offer', title: 'Promoção de locação', group: 'Espaço de festas', format: 'retrato' },
+  { id: 'story', title: 'Reserve sua data', group: 'Agenda e visitas', format: 'story' },
+  { id: 'carousel', title: 'Além do Horizonte', group: 'Carrossel editorial', format: 'retrato' },
+]
+
+export function templateProject(id) {
+  if (id === 'carousel') return demoProject()
+  const model = homeModels.find(item => item.id === id)
+  if (!model) return blankProject()
+  const [width, height] = formats[model.format]
+  const page = designPage(id === 'story' ? 'venue' : id, width, height)
+  if (id === 'story') {
+    page.name = model.title
+    page.layers[1].text = 'Reserve sua data'
+    page.layers[2].text = 'Visitas com hora marcada'
+    page.layers[3].text = 'Fale com a equipe'
+  }
+  return { ...blankProject(model.title, model.format), pages: [page] }
 }

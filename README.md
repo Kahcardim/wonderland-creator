@@ -1,6 +1,6 @@
 # Wonderland Creator
 
-Editor de fotos e carrosséis da UPPTB, com a identidade visual da Alice. A primeira versão abre com um carrossel de exemplo editável.
+Editor de fotos e carrosséis da UPPTB, com a identidade visual da Alice. A página inicial oferece modelos editáveis, projetos recentes, importação de foto e quatro formatos em branco. O carrossel Além do Horizonte continua disponível na galeria.
 
 ## Rodar localmente
 
@@ -17,6 +17,8 @@ npm test
 Use PowerShell no Windows com `$env:ONNXRUNTIME_NODE_INSTALL = "skip"` antes de `npm ci`. Essa variável evita instalar binários de GPU do Node que o navegador não utiliza.
 
 ## Uso
+
+- No celular, use a barra de ferramentas à esquerda. Camadas, Biblioteca e Ajustes abrem em um painel lateral. Arraste a barra acima das miniaturas para redimensionar a área de páginas. O ícone de início volta à galeria, e os projetos recentes ficam no mesmo navegador.
 
 - Em **Projetos**, crie um arquivo em retrato, quadrado, story ou paisagem, ou reabra um projeto deste navegador.
 - Importe fotos por arquivo ou arraste para a prancheta. Arraste a camada para posicionar e abra **Ajustes** para cortes centrais, filtros, cor, tamanho, rotação e opacidade.

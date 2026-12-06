@@ -148,3 +148,106 @@ dialog[open]{display:grid;gap:13px}
 .media-card img { width: 44px; height: 44px; border-radius: 5px; object-fit: cover; }
 .media-card strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .media-card button { margin-top: 4px; padding: 3px 6px; font-size: 11px; }
+
+/* Studio home */
+.brand{justify-self:start;padding:0;text-align:left}
+.home-topbar{display:flex;align-items:center}
+.creator-home{max-width:1300px;margin:auto;padding:30px 36px 65px;display:grid;gap:27px}
+.creator-home h2{font:700 23px "Space Grotesk",sans-serif;letter-spacing:-.035em;margin:0 0 10px}
+.creator-hero{min-height:308px;border-radius:20px;border:1px solid #514260;display:flex;align-items:center;padding:38px;overflow:hidden;isolation:isolate;position:relative;
+  background:linear-gradient(90deg,#191229 6%,#1b1533 43%,#25234548 81%),url('./assets/dolomitas.jpg') center 45%/cover}
+.creator-hero::after{content:"";position:absolute;inset:0;z-index:-1;box-shadow:inset 0 -36px 85px #110d2194;pointer-events:none}
+.creator-hero h1{font:700 clamp(36px,6vw,76px)/.99 "Space Grotesk",sans-serif;letter-spacing:-.075em;margin:0;color:#fff;max-width:12ch}
+.creator-hero h1 em{font-style:normal;color:#f8b2dd}
+.creator-hero p{margin:14px 0 22px;color:#f0e3fb;line-height:1.5;max-width:40ch;font-size:15px}
+.hero-actions{display:flex;gap:8px;flex-wrap:wrap}
+.hero-actions button{min-height:44px;padding-inline:14px}
+.starter-grid,.template-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.starter-card,.template-card{border:1px solid #37304b;background:#1a1728;border-radius:12px;text-align:left;min-width:0}
+.starter-card{display:flex;align-items:center;gap:10px;padding:12px}
+.starter-icon{width:36px;height:36px;border-radius:8px;background:#302743;color:#e9bde7;display:grid;place-items:center;flex:none}
+.starter-card>span:last-child,.template-info>div{min-width:0}
+.starter-card strong,.template-card strong{display:block;line-height:1.25;font-size:14px;overflow-wrap:anywhere}
+.starter-card small,.template-card small{display:block;color:var(--muted);margin-top:4px;font-size:11px;line-height:1.35}
+.template-card{overflow:hidden;padding:0}
+.starter-card:hover,.template-card:hover{border-color:#ab83ba;background:#232037}
+.template-visual{height:185px;display:grid;place-items:center;position:relative;background:radial-gradient(ellipse at 50% 55%,#5d455d,#221e31 75%);overflow:hidden}
+.visual-carousel{background:radial-gradient(ellipse at 58% 52%,#655e99,#252343 77%)}
+.visual-story{background:radial-gradient(ellipse at 57% 44%,#66533d,#282131 76%)}
+.template-visual canvas{height:82%;width:auto;max-width:91%;object-fit:contain;box-shadow:0 5px 16px #130b1bb0}
+.count-pill{position:absolute;top:8px;right:8px;background:#181222e8;color:#f2d5fa;border-radius:6px;display:flex;align-items:center;gap:4px;padding:4px 6px;font-size:11px}
+.template-info{padding:10px;display:flex;align-items:start;justify-content:space-between;gap:5px}
+.template-info svg{color:var(--blue);flex:none}
+.home-storage-error{padding:0 18px;color:#f8b2dd}
+.mobile-tools,.mobile-dock-handle,.drawer-header,.panel-scrim{display:none}
+[hidden]{display:none!important}
+@media(max-width:900px){.creator-home{padding-inline:22px}.starter-grid,.template-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:740px){
+  .creator-home{padding:15px 12px 45px;gap:22px}
+  .creator-home h2{font-size:20px}
+  .creator-hero{min-height:238px;padding:19px;background-image:linear-gradient(90deg,#191229 5%,#1c1735be 56%,#26254060),url('./assets/dolomitas.jpg')}
+  .creator-hero p{margin:11px 0 15px;font-size:13px}
+  .hero-actions button{padding-inline:9px;font-size:12px}
+  .starter-grid,.template-grid{gap:8px}
+  .starter-card{padding:8px;min-height:61px;gap:7px}
+  .starter-card strong,.template-card strong{font-size:12px}
+  .starter-icon{width:30px;height:32px}
+  .template-visual{height:139px}
+
+  .editor-topbar{min-height:74px;height:74px;padding:4px 7px}
+  .editor-topbar .brand strong{font-size:clamp(11px,3.55vw,16px)}
+  .editor-topbar .brand-mark{width:30px;height:30px}
+  .editor-topbar .brand{gap:5px}
+  .editor-topbar .top-actions{gap:3px}
+  .editor-topbar .top-actions .primary,.editor-topbar .top-actions .quiet{min-height:40px;padding-inline:6px}
+  .editor-topbar .history .icon-button{height:37px;width:24px}
+  .editor-topbar .document span{max-width:50%;text-overflow:ellipsis;overflow:hidden}
+
+  .studio{grid-template-columns:56px minmax(0,1fr);position:relative;height:calc(100dvh - 74px);min-height:408px}
+  .rail{position:relative;top:auto;z-index:4;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:2px;padding:4px 3px;border-right:1px solid var(--line);border-bottom:0;scrollbar-width:thin}
+  .rail .tool{min-height:44px;flex:none;width:100%;gap:3px}
+  .rail .tool span{font-size:8px;line-height:1.12}
+  .mobile-tools{display:grid;gap:2px;padding-top:4px;border-top:1px solid var(--line)}
+  .work{height:100%;grid-template-rows:44px auto minmax(0,1fr) var(--mobile-dock)}
+  .workbar{gap:2px;padding-inline:4px}
+  .work-name{display:none}
+  .format select{width:clamp(112px,34vw,155px);font-size:11px;padding-left:5px;padding-right:17px;min-height:33px;text-overflow:ellipsis}
+  .format svg{right:4px}
+  .zoom{gap:0}
+  .zoom .icon-button{width:28px;height:42px}
+  .zoom output{min-width:24px;font-size:10px}
+  .stage{overscroll-behavior:contain}
+  .stage-inner{padding:10px 13px 16px}
+  .brushbar{min-height:37px;gap:3px;padding-inline:5px}
+  .brushbar label{font-size:11px;gap:4px}
+  .brushbar input{max-width:65px}
+  .pages{position:relative;display:flex;flex-direction:column;overflow:hidden;padding:11px 5px 4px}
+  .page-heading{flex:none;gap:1px}
+  .page-heading div,.page-heading div:first-child{gap:2px}
+  .page-heading div:first-child svg{display:none}
+  .page-heading .icon-button{width:34px;height:34px}
+  .filmstrip{min-height:0;height:100%;gap:5px;overscroll-behavior:contain}
+  .thumb{flex-basis:71px;width:71px;grid-template-rows:minmax(0,1fr) auto;min-height:0}
+  .thumb div{height:auto;min-height:0}
+  .thumb b{font-size:8px}
+  .add-page{flex-basis:76px;text-align:center;padding:2px;min-height:27px}
+  .add-page svg{height:16px}
+  .mobile-dock-handle{display:grid;place-items:center;position:absolute;top:0;left:0;right:0;height:13px;width:100%;touch-action:none;cursor:ns-resize}
+  .mobile-dock-handle span{width:40px;border-radius:4px;height:4px;background:#b399da;display:block}
+  .panel-scrim:not([hidden]){display:block;position:absolute;top:0;bottom:var(--mobile-dock);left:56px;right:0;z-index:5;background:#09061285}
+  .inspector{display:none}
+  .inspector[data-open="true"]{display:flex;position:absolute;z-index:6;left:56px;top:0;bottom:var(--mobile-dock);width:min(295px,calc(100% - 66px));border:1px solid #473957;border-left:0;border-radius:0 10px 10px 0;box-shadow:10px 3px 30px #06050dbc;overflow:hidden}
+  .inspector .tabs{display:none}
+  .drawer-header{display:flex;justify-content:space-between;align-items:center;padding:1px 7px 1px 12px;border-bottom:1px solid var(--line);font-size:13px}
+  .drawer-header .icon-button{height:43px;width:43px}
+  .inspector .panel-body{overflow-y:auto;overscroll-behavior:contain}
+  .inspector-footer{padding:5px 8px;font-size:10px}
+  .layer-row .icon-button{height:43px;width:37px}
+  .design-tabs .quiet,.design-library .quiet{min-height:40px}
+}
+@media(max-width:350px){
+  .page-heading .icon-button{width:30px}
+  .page-heading{font-size:11px}
+  .editor-topbar .top-actions .primary svg{display:none}
+  .zoom .icon-button{width:25px}
+}

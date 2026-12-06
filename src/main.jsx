@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Brush, ChevronDown, Copy, Download, Eraser,
-  Eye, EyeOff, ImagePlus, Layers3, Library, Lock, Maximize, Minus, MousePointer2, Plus, Redo2,
+  Eye, EyeOff, ImagePlus, House, Layers3, Library, Lock, Maximize, Minus, MousePointer2, Plus, Redo2,
   RotateCcw, ScanLine, SlidersHorizontal, Sparkles, Square, Stamp, Trash2, Type, Undo2,
   Unlock, X,
 } from 'lucide-react'
@@ -11,8 +11,9 @@ import { fontOf, fontRequests, fonts, loadFonts } from './typography'
 import butlerLicense from './assets/fonts/Butler-EULA.pdf?url'
 import { adjustments, blankProject, demoProject, formats, listProjects, loadProject, newLayer, newPage, saveProject, uid } from './project'
 import { applyBrush, drawPage, exportPages, imageOf, importPhoto, localPoint, pageSources, preload, sourceRect } from './raster'
-import { designPage, frames } from './design'
+import { designPage, frames, homeModels, templateProject } from './design'
 import { DesignLibrary } from './DesignLibrary'
+import { StudioHome } from './StudioHome'
 import './style.css'
 
 const tools = [
@@ -24,6 +25,9 @@ const tools = [
   ['erase', Eraser, 'Borracha'],
   ['clone', Stamp, 'Remover objeto'],
 ]
+const readScreen = () => location.hash === '#editor' ? 'editor' : 'home'
+const isNarrow = () => window.matchMedia('(max-width:740px)').matches
+const clampDock = size => Math.min(174, Math.max(84, size))
 const kindIcons = { image: ImagePlus, text: Type, gradient: ScanLine, shape: Square, frame: ScanLine }
 
 function IconButton({ icon: Icon, label, className = '', ...props }) {
@@ -111,6 +115,15 @@ function PhotoResolution({ layer }) {
 function App() {
   const [project, setProject] = useState(demoProject)
   const model = useRef(project)
+  const [screen, setScreen] = useState(readScreen)
+  const [panelOpen, setPanelOpen] = useState(false)
+  const [dockSize, setDockSize] = useState(130)
+  const [previews] = useState(() => homeModels.map(item => ({ ...item, example: templateProject(item.id) })))
+  const [persistable, setPersistable] = useState(() => readScreen() === 'editor')
+  const [recentError, setRecentError] = useState(false)
+  const dockDrag = useRef(null)
+  const strip = useRef(null)
+  const homeInput = useRef(null)
   const [pageId, setPageId] = useState(project.pages[0].id)
   const [selectedId, setSelectedId] = useState(null)
   const [tab, setTab] = useState('layers')
@@ -163,6 +176,7 @@ function App() {
   useEffect(() => {
     loadProject().then(prior => {
       if (prior && formats[prior.format] && prior.pages?.length) {
+        setPersistable(true)
         model.current = prior
         setProject(prior)
         setPageId(prior.pages[0].id)
@@ -170,25 +184,53 @@ function App() {
     }).catch(() => setSaved('Armazenamento indisponível')).finally(() => setReady(true))
   }, [])
   useEffect(() => {
-    if (!ready) return
+    if (!ready || !persistable) return
     let superseded = false
     setSaved('Salvando…')
     saveProject(project).then(() => {
       if (!superseded) setSaved('Salvo no dispositivo')
     }).catch(() => { if (!superseded) setSaved('Falha ao salvar') })
     return () => { superseded = true }
-  }, [project, ready])
+  }, [project, ready, persistable])
+  useEffect(() => {
+    const navigate = () => {
+      setScreen(readScreen())
+      setPanelOpen(false)
+    }
+    window.addEventListener('hashchange', navigate)
+    return () => window.removeEventListener('hashchange', navigate)
+  }, [])
+  useEffect(() => {
+    if (!ready || screen !== 'home') return
+    let stale = false
+    listProjects().then(items => { if (!stale) { setRecent(items); setRecentError(false) } })
+      .catch(() => { if (!stale) setRecentError(true) })
+    return () => { stale = true }
+  }, [ready, screen, saved])
   useLayoutEffect(() => {
+    if (screen !== 'editor') return
+    const node = strip.current
+    const current = node?.querySelector('[aria-current="page"]')
+    if (!current) return
+    const item = current.getBoundingClientRect()
+    const viewport = node.getBoundingClientRect()
+    if (item.left < viewport.left) node.scrollLeft += item.left - viewport.left - 2
+    if (item.right > viewport.right) node.scrollLeft += item.right - viewport.right + 2
+  }, [page.id, index, screen])
+  useLayoutEffect(() => {
+    if (screen !== 'editor') return
     const node = stage.current
     const observer = new ResizeObserver(([entry]) => {
       const { width: availableW, height: availableH } = entry.contentRect
-      setFit(Math.max(80, Math.min(availableW - 48, (availableH - 52) * width / height)))
+      const gap = isNarrow() ? 26 : 48
+      setFit(Math.max(56, Math.min(availableW - gap, (availableH - 48) * width / height)))
     })
     observer.observe(node)
     return () => observer.disconnect()
-  }, [width, height])
+  }, [width, height, screen])
   useEffect(() => {
     if (dialog === 'new') listProjects().then(setRecent).catch(() => setRecent([]))
+    if (!modal.current) return
     if (dialog && !modal.current.open) {
       homeFocus.current = document.activeElement
       modal.current.showModal()
@@ -217,10 +259,58 @@ function App() {
 
   function openProject(next) {
     history.current = { back: [], forward: [] }
+    setPersistable(true)
+    setZoom(1)
+    setPanelOpen(false)
+    setTab('layers')
     model.current = next
     setProject(next)
     switchTo(next.pages[0].id)
     setDialog('')
+    setScreen('editor')
+    location.hash = 'editor'
+    window.scrollTo(0, 0)
+  }
+
+  function goHome() {
+    setPanelOpen(false)
+    setDialog('')
+    setScreen('home')
+    location.hash = 'inicio'
+    window.scrollTo(0, 0)
+  }
+
+  function revealPanel(next) {
+    setTab(next)
+    setPanelOpen(open => isNarrow() && tab === next ? !open : true)
+  }
+
+  function applyLibrary(action) {
+    return (...args) => {
+      action(...args)
+      if (isNarrow()) setPanelOpen(false)
+    }
+  }
+
+  async function openRecent(id) {
+    try {
+      const next = model.current.id === id ? model.current : await loadProject(id)
+      if (next) openProject(next)
+      else notify('O projeto não está disponível neste navegador.')
+    } catch { notify('Não foi possível abrir o projeto.') }
+  }
+
+  async function importOnHome(file) {
+    if (!file) return
+    try {
+      const photo = await importPhoto(file)
+      const format = photo.width > photo.height ? 'paisagem' : photo.width === photo.height ? 'quadrado' : 'retrato'
+      const next = blankProject(file.name.replace(/\.[^.]+$/, ''), format)
+      const asset = { id: uid(), name: file.name, ...photo }
+      next.media = [asset]
+      next.pages[0].layers = [photoLayer(asset, ...formats[format])]
+      openProject(next)
+    } catch (error) { notify(error.message) }
   }
 
   function travel(direction) {
@@ -316,7 +406,9 @@ function App() {
 
   useEffect(() => {
     function shortcut(event) {
-      if (dialog || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return
+      if (screen !== 'editor' || dialog) return
+      if (event.key === 'Escape' && panelOpen && isNarrow()) { setPanelOpen(false); return }
+      if (/INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return
       if (event.metaKey || event.ctrlKey) {
         if (event.key.toLowerCase() === 'z') {
           event.preventDefault()
@@ -334,12 +426,12 @@ function App() {
     return () => window.removeEventListener('keydown', shortcut)
   })
 
-  function photoLayer(asset) {
-    const scale = Math.min(width / asset.width, height / asset.height, 2)
+  function photoLayer(asset, targetWidth = width, targetHeight = height) {
+    const scale = Math.min(targetWidth / asset.width, targetHeight / asset.height, 2)
     const w = Math.round(asset.width * scale)
     const h = Math.round(asset.height * scale)
     return newLayer('image', { name: asset.name, src: asset.src, original: asset.src, w, h,
-      x: Math.round((width - w) / 2), y: Math.round((height - h) / 2), ...adjustments })
+      x: Math.round((targetWidth - w) / 2), y: Math.round((targetHeight - h) / 2), ...adjustments })
   }
 
   function setBackground(values) {
@@ -385,7 +477,7 @@ function App() {
       } catch (error) { errors.push(error.message) }
     }
     if (assets.length && model.current.id === projectId) {
-      const layers = libraryOnly ? [] : assets.map(photoLayer)
+      const layers = libraryOnly ? [] : assets.map(asset => photoLayer(asset))
       commit(current => ({ ...current, media: [...(current.media || []), ...assets],
         pages: layers.length ? current.pages.map(item => item.id === target
           ? { ...item, layers: [...item.layers, ...layers] } : item) : current.pages }))
@@ -446,11 +538,15 @@ function App() {
     if (next === 'cutout') return cutout()
     if (next === 'text') {
       insertLayer(newLayer('text', { name: 'Novo texto', text: 'Seu texto', w: Math.round(width * .82), h: 220, size: 100, weight: 700 }))
-      return setTab('adjust')
+      setTab('adjust')
+      setPanelOpen(true)
+      return
     }
     if (next === 'shape') {
       insertLayer(newLayer('shape', { name: 'Retângulo', color: '#f4a6d3', w: 400, h: 350 }))
-      return setTab('adjust')
+      setTab('adjust')
+      setPanelOpen(true)
+      return
     }
     setTool(next)
     setSample(null)
@@ -553,9 +649,9 @@ function App() {
   })
 
   return <div className="app" inert={!ready ? true : undefined}>
-    <header className="topbar">
-      <div className="brand"><span className="brand-mark"><Sparkles size={22}/></span><div><strong>Wonderland <em>Creator</em></strong><small>ALICE STUDIO</small></div></div>
-      <div className="document"><input aria-label="Nome do projeto" key={project.name} defaultValue={project.name} maxLength={90}
+    <header className={'topbar ' + (screen === 'home' ? 'home-topbar' : 'editor-topbar')}>
+      <button className="brand" onClick={goHome} aria-label="Início do Wonderland Creator"><span className="brand-mark">{screen === 'editor' ? <House size={19}/> : <Sparkles size={22}/>}</span><div><strong>Wonderland <em>Creator</em></strong><small>ALICE STUDIO</small></div></button>
+      {screen === 'editor' && <><div className="document"><input aria-label="Nome do projeto" key={project.name} defaultValue={project.name} maxLength={90}
         onBlur={event => {
           const name = event.target.value.trim()
           if (name && name !== project.name) commit(current => ({ ...current, name }))
@@ -566,16 +662,34 @@ function App() {
           <IconButton icon={Redo2} label="Refazer" onClick={() => travel('forward')} disabled={!history.current.forward.length}/></div>
         <button className="quiet new" aria-label="Projetos" title="Projetos" onClick={() => { setNewFormat(project.format); setDialog('new') }}><Plus size={16}/> <span>Projetos</span></button>
         <button className="primary" disabled={exporting} onClick={() => setDialog('export')}><Download size={17}/> Exportar</button>
-      </div>
+      </div></>}
     </header>
 
-    <main className="studio">
+    {screen === 'home' ? <>
+      <StudioHome templates={previews} recent={recent} onBlank={id => openProject(blankProject(undefined, id))}
+        onTemplate={id => openProject(templateProject(id))} onRecent={openRecent}
+        onImport={() => homeInput.current.click()} Artboard={Artboard}/>
+      {recentError && <p className="home-storage-error" role="status">Projetos locais indisponíveis neste navegador.</p>}
+      <input type="file" hidden ref={homeInput} accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/bmp" onChange={event => {
+        const [file] = event.target.files
+        event.target.value = ''
+        importOnHome(file)
+      }}/>
+    </> : <main className="studio" style={{ '--mobile-dock': dockSize + 'px' }}>
       <nav className="rail" aria-label="Ferramentas">
         {tools.map(([id, Icon, label]) => <button key={id} className={tool === id ? 'tool active' : 'tool'} title={label}
           aria-pressed={['select', 'erase', 'clone'].includes(id) ? tool === id : undefined}
           onClick={() => chooseTool(id)} disabled={['cutout', 'erase', 'clone'].includes(id) && (!imageSelected || (id === 'cutout' && !!busy))}>
           <Icon size={20}/><span>{label}</span>
         </button>)}
+        <div className="mobile-tools">
+          {[
+            ['layers', Layers3, 'Camadas'], ['library', Library, 'Biblioteca'], ['adjust', SlidersHorizontal, 'Ajustes'],
+          ].map(([id, Icon, label]) => <button key={id} className={'tool ' + (panelOpen && tab === id ? 'active' : '')}
+            onClick={() => revealPanel(id)} aria-controls="project-inspector" aria-expanded={panelOpen && tab === id}>
+            <Icon size={19}/><span>{label}</span>
+          </button>)}
+        </div>
       </nav>
 
       <section className="work" aria-label="Área de edição" onDragOver={event => event.preventDefault()} onDrop={event => {
@@ -625,12 +739,27 @@ function App() {
         </div>
 
         <section className="pages" aria-label="Páginas do projeto">
+          <button className="mobile-dock-handle" type="button" aria-label="Redimensionar a área das páginas"
+            onPointerDown={event => {
+              if (event.button !== 0) return
+              dockDrag.current = { start: event.clientY, dockSize }
+              event.currentTarget.setPointerCapture(event.pointerId)
+            }}
+            onPointerMove={event => {
+              if (dockDrag.current) setDockSize(clampDock(dockDrag.current.dockSize + dockDrag.current.start - event.clientY))
+            }}
+            onLostPointerCapture={() => { dockDrag.current = null }}
+            onKeyDown={event => {
+              if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+              event.preventDefault()
+              setDockSize(size => clampDock(size + (event.key === 'ArrowUp' ? 12 : -12)))
+            }}><span/></button>
           <div className="page-heading"><div><Layers3 size={17}/><strong>Páginas</strong><span>{project.pages.length}</span></div>
             <div><IconButton icon={ArrowLeft} label="Mover página para trás" disabled={index === 0} onClick={() => changePage('move', -1)}/>
               <IconButton icon={ArrowRight} label="Mover página para frente" disabled={index === project.pages.length - 1} onClick={() => changePage('move', 1)}/>
               <IconButton icon={Copy} label="Duplicar página" onClick={() => changePage('copy')}/>
               <IconButton icon={Trash2} label="Remover página" disabled={project.pages.length === 1} onClick={() => changePage('delete')}/></div></div>
-          <div className="filmstrip">
+          <div className="filmstrip" ref={strip}>
             {project.pages.map((item, pageIndex) => <button key={item.id} className={'thumb ' + (item.id === page.id ? 'active' : '')}
               aria-label={`Página ${pageIndex + 1}: ${item.name}`} aria-current={item.id === page.id ? 'page' : undefined} onClick={() => switchTo(item.id)}>
               <div><Artboard page={item} width={width} height={height} size={108} aria-hidden="true"/><b>{String(pageIndex + 1).padStart(2, '0')}</b></div><span>{item.name}</span>
@@ -640,21 +769,24 @@ function App() {
         </section>
       </section>
 
-      <aside className="inspector" aria-label="Propriedades">
+      <button type="button" className="panel-scrim" hidden={!panelOpen} aria-label="Fechar painel lateral" onClick={() => setPanelOpen(false)}/>
+      <aside className="inspector" id="project-inspector" data-open={panelOpen} aria-label="Propriedades">
+        <div className="drawer-header"><strong>{({ layers: 'Camadas', library: 'Biblioteca', adjust: 'Ajustes' })[tab]}</strong>
+          <IconButton icon={X} label="Fechar propriedades" onClick={() => setPanelOpen(false)}/></div>
         <div className="tabs" aria-label="Painéis">
           <button className={tab === 'layers' ? 'active' : ''} aria-pressed={tab === 'layers'} onClick={() => setTab('layers')}><Layers3 size={16}/> Camadas</button>
           <button className={tab === 'library' ? 'active' : ''} aria-pressed={tab === 'library'} onClick={() => setTab('library')}><Library size={16}/> Biblioteca</button>
           <button className={tab === 'adjust' ? 'active' : ''} aria-pressed={tab === 'adjust'} onClick={() => setTab('adjust')}><SlidersHorizontal size={16}/> Ajustes</button>
         </div>
         {tab === 'library' ? <DesignLibrary panel={libraryPanel} setPanel={setLibraryPanel} media={project.media || []}
-          actions={{ imageSelected, frameSelected, frame: addFrame, background: setBackground, template: insertTemplate,
-            useMedia, importMedia: () => libraryInput.current.click() }}/> : tab === 'layers' ? <div className="panel-body">
+          actions={{ imageSelected, frameSelected, frame: applyLibrary(addFrame), background: applyLibrary(setBackground), template: applyLibrary(insertTemplate),
+            useMedia: applyLibrary(useMedia), importMedia: () => libraryInput.current.click() }}/> : tab === 'layers' ? <div className="panel-body">
           <div className="panel-title"><strong>Camadas da página</strong><span>{page.layers.length}</span></div>
           {page.layers.length === 0 && <p className="muted">Importe uma foto ou adicione texto para começar.</p>}
           {[...page.layers].reverse().map(layer => {
             const Icon = kindIcons[layer.kind]
             return <div key={layer.id} className={'layer-row ' + (selected?.id === layer.id ? 'active' : '')}>
-              <button title={layer.name} aria-pressed={selected?.id === layer.id} onClick={() => { selectLayer(layer.id); setTool('select') }} className="layer-name"><span className={'layer-symbol ' + layer.kind}><Icon size={16}/></span><span>{layer.name}</span></button>
+              <button title={layer.name} aria-pressed={selected?.id === layer.id} onClick={() => { selectLayer(layer.id); setTool('select'); if (isNarrow()) setPanelOpen(false) }} className="layer-name"><span className={'layer-symbol ' + layer.kind}><Icon size={16}/></span><span>{layer.name}</span></button>
               <IconButton icon={layer.hidden ? EyeOff : Eye} label={(layer.hidden ? 'Mostrar ' : 'Ocultar ') + layer.name} onClick={() => patchLayer({ hidden: !layer.hidden }, layer.id)}/>
               <IconButton icon={layer.locked ? Lock : Unlock} label={(layer.locked ? 'Desbloquear ' : 'Bloquear ') + layer.name} onClick={() => patchLayer({ locked: !layer.locked }, layer.id)}/>
             </div>
@@ -739,7 +871,7 @@ function App() {
         </div>}
         <footer className="inspector-footer"><span className="signal"/> {busy || 'Processamento local'}</footer>
       </aside>
-    </main>
+    </main>}
     <input type="file" ref={fileInput} multiple accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/bmp" hidden onChange={event => {
       importFiles([...event.target.files])
       event.target.value = ''
