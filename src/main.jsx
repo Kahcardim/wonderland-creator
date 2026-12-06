@@ -2,16 +2,19 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Brush, ChevronDown, Copy, Download, Eraser,
-  Eye, EyeOff, ImagePlus, House, Layers3, Library, Lock, Maximize, Minus, MousePointer2, Plus, Redo2,
-  RotateCcw, ScanLine, SlidersHorizontal, Sparkles, Square, Stamp, Trash2, Type, Undo2,
+  Eye, EyeOff, ImagePlus, Layers3, Library, Lock, Maximize, Minus, MousePointer2, Plus, Redo2,
+  Palette, RotateCcw, ScanLine, SlidersHorizontal, Sparkles, Square, Stamp, Trash2, Type, Undo2,
   Pipette, Star, Unlock, X,
 } from 'lucide-react'
 import '@fontsource-variable/inter'
 import { fontOf, fontRequests, fonts, loadFonts } from './typography'
 import butlerLicense from './assets/fonts/Butler-EULA.pdf?url'
 import { adjustments, blankProject, demoProject, formats, changeFavorite, listFavorites, listProjects, loadProject, newLayer, newPage, saveProject, uid } from './project'
-import { applyBrush, drawPage, exportPages, imageOf, importPhoto, localPoint, pageSources, preload, sourceRect } from './raster'
-import { designPage, frames, homeModels, templateProject } from './design'
+import { applyBrush, containsFramePoint, drawPage, exportPages, imageOf, importPhoto, localPoint, pageSources, preload, sourceRect } from './raster'
+import { designPage, fitPages, frames, homeModels, templateProject } from './design'
+import aliceAvatar from './assets/alice-avatar.webp'
+import hazeAvatar from './assets/turtle-avatar.webp'
+import { applyTemplatePalette } from './templateCatalog'
 import { transformedLayer } from './geometry'
 import { photoEffects, photoFilter } from './effects'
 import { DesignLibrary } from './DesignLibrary'
@@ -39,7 +42,7 @@ function IconButton({ icon: Icon, label, className = '', ...props }) {
   return <button type="button" aria-label={label} title={label} className={'icon-button ' + className} {...props}><Icon size={16}/></button>
 }
 
-function Artboard({ page, width, height, size, ...props }) {
+function Artboard({ page, width, height, size, showSlots = false, ...props }) {
   const canvas = useRef(null)
   const images = useRef(new Map())
   const sources = pageSources(page)
@@ -49,11 +52,11 @@ function Artboard({ page, width, height, size, ...props }) {
   }
   const fontSignature = JSON.stringify(fontRequests(page))
   const latest = useRef(null)
-  latest.current = { page, width, height }
+  latest.current = { page, width, height, showSlots }
   const render = () => {
     if (canvas.current) {
-      const { page, width, height } = latest.current
-      drawPage(canvas.current, page, width, height, images.current)
+      const { page, width, height, showSlots } = latest.current
+      drawPage(canvas.current, page, width, height, images.current, showSlots)
     }
   }
   useEffect(() => {
@@ -68,7 +71,7 @@ function Artboard({ page, width, height, size, ...props }) {
     loadFonts(JSON.parse(fontSignature)).then(() => { if (!stale) render() }).catch(() => {})
     return () => { stale = true }
   }, [fontSignature])
-  useLayoutEffect(render, [page, size, width, height])
+  useLayoutEffect(render, [page, size, width, height, showSlots])
   return <canvas ref={canvas} width={Math.max(1, Math.ceil(size))} height={Math.max(1, Math.ceil(size * height / width))} {...props}/>
 }
 
@@ -131,6 +134,7 @@ function App() {
   const homeInput = useRef(null)
   const carouselInput = useRef(null)
   const replaceInput = useRef(null)
+  const replacementTarget = useRef(null)
   const favoriteInput = useRef(null)
   const favoriteUpload = useRef(null)
   const colorTarget = useRef('auto')
@@ -507,7 +511,7 @@ function App() {
   }
 
   function setBackground(values) {
-    updatePage(current => ({ ...current, background: null, backgroundEnd: null, backgroundImage: null, ...values }))
+    updatePage(current => ({ ...current, background: null, backgroundEnd: null, backgroundImage: null, ...(current.templateTheme ? { transparentTemplate: !values.background && !values.backgroundImage } : {}), ...values }))
   }
 
   function addFrame(frame) {
@@ -523,17 +527,52 @@ function App() {
 
   function useMedia(asset) {
     if (frameSelected) {
-      patchLayer({ src: asset.src, original: asset.src, ...adjustments, cropX: 0, cropY: 0, focusX: 50, focusY: 50, maskBase: null, maskStrokes: [] })
+      replaceMedia(asset)
       selectLayer(selected.id)
     } else insertLayer(photoLayer(asset))
   }
 
   function insertTemplate(template) {
-    if (project.pages.length >= 20) return notify('O carrossel comporta até 20 páginas.')
-    const templatePage = designPage(template, width, height)
-    commit(current => ({ ...current, pages: [...current.pages.slice(0, index + 1), templatePage, ...current.pages.slice(index + 1)] }))
-    switchTo(templatePage.id)
+    const model = templateProject(template)
+    const templatePages = ['venue', 'offer'].includes(template)
+      ? [designPage(template, width, height)]
+      : fitPages(model.pages, ...formats[model.format].slice(0, 2), width, height)
+    if (project.pages.length + templatePages.length > 20) return notify('O modelo completo ultrapassa o limite de 20 páginas.')
+    commit(current => ({ ...current, pages: [...current.pages.slice(0, index + 1), ...templatePages, ...current.pages.slice(index + 1)] }))
+    switchTo(templatePages[0].id)
     setTab('layers')
+  }
+
+  function applyPalette(id, all, includeFonts) {
+    commit(current => ({ ...current, pages: current.pages.map(item => item.templateTheme && (all ? item.templateSet === page.templateSet : item.id === page.id)
+      ? { ...applyTemplatePalette(item, id, includeFonts), templateTheme: id }
+      : item) }))
+  }
+
+  function chooseReplacement(id) {
+    replacementTarget.current = { pageId: page.id, id, projectId: project.id }
+    selectLayer(id)
+    replaceInput.current.click()
+  }
+
+  async function dropMedia(event) {
+    event.preventDefault()
+    const files = [...event.dataTransfer.files]
+    const mediaId = event.dataTransfer.getData('application/x-wonderland-media')
+    const asset = project.media?.find(item => item.id === mediaId)
+    const point = pointFrom(event)
+    const frame = point.x >= 0 && point.x <= width && point.y >= 0 && point.y <= height
+      ? page.layers.findLast(layer => layer.kind === 'frame' && !layer.hidden && !layer.locked && containsFramePoint(layer, point))
+      : null
+    if (!frame || (!asset && files.length !== 1)) {
+      if (asset) insertLayer(photoLayer(asset))
+      else importFiles(files)
+      return
+    }
+    const target = { pageId: page.id, id: frame.id, projectId: project.id }
+    try {
+      replaceMedia(asset || { id: uid(), name: files[0].name, ...await importPhoto(files[0]) }, target)
+    } catch (error) { notify(error.message) }
   }
 
   async function importFiles(files, libraryOnly = false) {
@@ -633,7 +672,7 @@ function App() {
       media: (current.media || []).some(item => item.id === asset.id) ? current.media : [...(current.media || []), asset],
       pages: current.pages.map(item => item.id !== target.pageId ? item : {
         ...item, layers: item.layers.map(entry => entry.id !== target.id ? entry : {
-          ...entry, name: asset.name, src: asset.src, original: asset.src, cropX: 0, cropY: 0, focusX: 50, focusY: 50, maskBase: null, maskStrokes: [],
+          ...entry, name: entry.templateSlot || (entry.kind === 'frame' ? entry.name : asset.name), src: asset.src, original: asset.src, cropX: 0, cropY: 0, focusX: 50, focusY: 50, maskBase: null, maskStrokes: [],
         }),
       }),
     }))
@@ -925,7 +964,11 @@ function App() {
 
   return <div className="app" inert={!ready ? true : undefined}>
     <header className={'topbar ' + (screen === 'home' ? 'home-topbar' : 'editor-topbar')}>
-      <button className="brand" onClick={goHome} aria-label="Início do Wonderland Creator"><span className="brand-mark">{screen === 'editor' ? <House size={19}/> : <Sparkles size={22}/>}</span><div><strong>Wonderland <em>Creator</em></strong><small>ALICE STUDIO</small></div></button>
+      <button className="brand" onClick={goHome} aria-label="Início do Wonderland Creator">
+        <img className="brand-mark brand-alice" src={aliceAvatar} alt="Alice"/>
+        <div><strong>Wonderland <em>Creator</em></strong><small>ALICE STUDIO</small></div>
+      </button>
+      {screen === 'home' && <div className="haze-profile"><img src={hazeAvatar} alt="Tartaruga Haze"/><span>Haze</span></div>}
       {screen === 'editor' && <><div className="document"><input aria-label="Nome do projeto" key={project.name} defaultValue={project.name} maxLength={90}
         onBlur={event => {
           const name = event.target.value.trim()
@@ -937,6 +980,7 @@ function App() {
           <IconButton icon={Redo2} label="Refazer" onClick={() => travel('forward')} disabled={!history.current.forward.length}/></div>
         <button className="quiet new" aria-label="Projetos" title="Projetos" onClick={() => { setNewFormat(project.format); setDialog('new') }}><Plus size={16}/> <span>Projetos</span></button>
         <button className="primary" disabled={exporting} onClick={() => setDialog('export')}><Download size={17}/> Exportar</button>
+        <div className="haze-profile"><img src={hazeAvatar} alt="Tartaruga Haze"/></div>
       </div></>}
     </header>
 
@@ -967,24 +1011,14 @@ function App() {
         </div>
       </nav>
 
-      <section className="work" aria-label="Área de edição" onDragOver={event => event.preventDefault()} onDrop={event => {
-        event.preventDefault()
-        importFiles([...event.dataTransfer.files])
-      }}>
+      <section className="work" aria-label="Área de edição" onDragOver={event => event.preventDefault()} onDrop={dropMedia}>
         <div className="workbar">
           <span className="work-name"><Layers3 size={16}/><strong>Prancheta</strong></span>
           <label className="format"><select aria-label="Formato do projeto" value={project.format} onChange={event => {
             const target = event.target.value
+            if (target === project.format) return
             const [nextW, nextH] = formats[target]
-            const ratio = Math.min(nextW / width, nextH / height)
-            const dx = (nextW - width * ratio) / 2
-            const dy = (nextH - height * ratio) / 2
-            commit(current => ({ ...current, format: target, pages: current.pages.map(item => ({ ...item, layers: item.layers.map(layer => ({
-              ...layer, x: Math.round(layer.x * ratio + dx), y: Math.round(layer.y * ratio + dy),
-              w: Math.max(1, Math.round(layer.w * ratio)), h: Math.max(1, Math.round(layer.h * ratio)),
-              ...(layer.kind === 'text' ? { size: Math.max(1, Math.round(layer.size * ratio)) } : {}),
-              ...(layer.strokeWidth ? { strokeWidth: Math.max(1, Math.round(layer.strokeWidth * ratio)) } : {}),
-            })) })) }))
+            commit(current => ({ ...current, format: target, pages: fitPages(current.pages, width, height, nextW, nextH) }))
           }}>{Object.entries(formats).map(([key, [, , label]]) => <option key={key} value={key}>{label}</option>)}</select><ChevronDown size={13}/></label>
           <span className="resolution">{width} × {height} px</span>
           <div className="zoom"><IconButton icon={Minus} label="Diminuir zoom" disabled={zoom <= .5} onClick={() => setZoom(Math.max(.5, zoom - .25))}/>
@@ -999,7 +1033,7 @@ function App() {
         {tool === 'eyedropper' && <div className="brushbar"><Pipette size={16}/> Toque na prancheta para capturar uma cor
           <IconButton icon={X} label="Sair do conta-gotas" onClick={() => setTool('select')}/></div>}
         {tool === 'select' && (imageSelected || frameSelected) && <div className="brushbar photo-toolbar" aria-label="Editar foto">
-          <button className="quiet" onClick={() => replaceInput.current.click()}>Trocar foto</button>
+          <button className="quiet" onClick={() => chooseReplacement(selectedId)}>Trocar foto</button>
           <button className="quiet" onClick={() => openLibrary('media')}>Escolher mídia</button>
           <button className="quiet" onClick={() => openLibrary('backgrounds')}>Fundo</button>
           <button className="quiet" onClick={() => openLibrary('objects')}>Objetos</button>
@@ -1014,7 +1048,7 @@ function App() {
             <div className="sheet-frame">
               <div className="sheet-caption"><span>{page.name}</span><span>{String(index + 1).padStart(2, '0')} / {String(project.pages.length).padStart(2, '0')}</span></div>
               <div className="sheet" style={{ width: size, height: size * height / width }}>
-                <Artboard page={visiblePage} width={width} height={height} size={Math.min(1800, size * Math.min(window.devicePixelRatio || 1, 2))} aria-label={'Prancheta: ' + page.name}/>
+                <Artboard page={visiblePage} showSlots width={width} height={height} size={Math.min(1800, size * Math.min(window.devicePixelRatio || 1, 2))} aria-label={'Prancheta: ' + page.name}/>
                 {tool === 'select' && outlines.map(selection => <div className="selection" key={selection.id} style={{
                   left: selection.x / width * 100 + '%', top: selection.y / height * 100 + '%',
                   width: selection.w / width * 100 + '%', height: selection.h / height * 100 + '%',
@@ -1059,7 +1093,7 @@ function App() {
           <div className="filmstrip" ref={strip}>
             {project.pages.map((item, pageIndex) => <button key={item.id} className={'thumb ' + (item.id === page.id ? 'active' : '')}
               aria-label={`Página ${pageIndex + 1}: ${item.name}`} aria-current={item.id === page.id ? 'page' : undefined} onClick={() => switchTo(item.id)}>
-              <div><Artboard page={item} width={width} height={height} size={108} aria-hidden="true"/><b>{String(pageIndex + 1).padStart(2, '0')}</b></div><span>{item.name}</span>
+              <div><Artboard page={item} showSlots width={width} height={height} size={108} aria-hidden="true"/><b>{String(pageIndex + 1).padStart(2, '0')}</b></div><span>{item.name}</span>
             </button>)}
             <button className="add-page" onClick={() => changePage('new')}><Plus size={21}/> Nova página</button>
           </div>
@@ -1075,8 +1109,8 @@ function App() {
           <button className={tab === 'library' ? 'active' : ''} aria-pressed={tab === 'library'} onClick={() => setTab('library')}><Library size={16}/> Biblioteca</button>
           <button className={tab === 'adjust' ? 'active' : ''} aria-pressed={tab === 'adjust'} onClick={() => setTab('adjust')}><SlidersHorizontal size={16}/> Ajustes</button>
         </div>
-        {tab === 'library' ? <DesignLibrary panel={libraryPanel} setPanel={setLibraryPanel} media={project.media || []}
-          actions={{ imageSelected, frameSelected, frame: applyLibrary(addFrame), background: applyLibrary(setBackground), template: applyLibrary(insertTemplate),
+        {tab === 'library' ? <DesignLibrary panel={libraryPanel} setPanel={setLibraryPanel} media={project.media || []} pages={project.pages} page={page}
+          actions={{ palette: applyPalette, replaceSlot: chooseReplacement, imageSelected, frameSelected, frame: applyLibrary(addFrame), background: applyLibrary(setBackground), template: applyLibrary(insertTemplate),
             useMedia: applyLibrary(useMedia), importMedia: () => libraryInput.current.click(), replacing: imageSelected || frameSelected,
             replaceMedia: applyLibrary(replaceMedia), backgroundColor: () => pickColor('background'), shape: addShape,
             favoriteMedia: asset => saveFavorite('photo', '', asset), currentEffect: page.backgroundEffect || '',
@@ -1088,6 +1122,7 @@ function App() {
               remove: id => changeFavorite(id).then(listFavorites).then(setFavorites).catch(() => notify('Não foi possível excluir o favorito.')),
             } }}/> : tab === 'layers' ? <div className="panel-body">
           <div className="panel-title"><strong>Camadas da página</strong><span>{page.layers.length}</span></div>
+          {page.templateTheme && <button type="button" className="quiet customize-template" onClick={() => openLibrary('styles')}><Palette size={16}/> Personalizar modelo</button>}
           {page.layers.length === 0 && <p className="muted">Importe uma foto ou adicione texto para começar.</p>}
           {page.layers.length > 1 && <div className="multi-actions">
             <button className="quiet" disabled={selectionLayers.filter(layer => !layer.locked && !layer.hidden).length < 2} onClick={groupSelection}>Agrupar</button>
@@ -1149,6 +1184,10 @@ function App() {
             </>}
             {selected.kind !== 'image' && <label className="color-field">Cor<input type="color" value={selected.color}
               onChange={event => patchLayer({ color: event.target.value })}/></label>}
+            {selected.kind === 'shape' && <button type="button" className="quiet" onClick={() => patchLayer({
+              kind: 'frame', frame: selected.shape === 'square' ? 'rectangle' : selected.shape || 'rectangle',
+              name: 'Moldura da forma', fill: selected.color, ...(selected.colorRole ? { fillRole: selected.colorRole } : {}),
+            })}><ImagePlus size={15}/> Converter em moldura</button>}
             <h2>Transformação</h2>
             <div className="fields"><Field label="X" {...forPosition('x', 4000, -4000)}/><Field label="Y" {...forPosition('y', 4000, -4000)}/>
               <Field label="Largura" {...forPosition('w', 6000, 1)}/><Field label="Altura" {...forPosition('h', 6000, 1)}/></div>
@@ -1198,11 +1237,12 @@ function App() {
       importCarousel([...event.target.files])
       event.target.value = ''
     }}/>
-    <input type="file" ref={replaceInput} data-replace-upload accept={imageTypes} hidden onChange={async event => {
+    <input type="file" ref={replaceInput} data-replace-upload accept={imageTypes} hidden onCancel={() => { replacementTarget.current = null }} onChange={async event => {
       const [file] = event.target.files
       event.target.value = ''
       if (!file) return
-      const target = { pageId: page.id, id: selectedId, projectId: project.id }
+      const target = replacementTarget.current || { pageId: page.id, id: selectedId, projectId: project.id }
+      replacementTarget.current = null
       try { replaceMedia({ id: uid(), name: file.name, ...await importPhoto(file) }, target) }
       catch (error) { notify(error.message) }
     }}/>

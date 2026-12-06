@@ -1,3 +1,4 @@
+import { catalogPages, categoryModels } from './templateCatalog'
 import { blankProject, demoProject, formats, newLayer, newPage } from './project'
 
 export const frames = [
@@ -11,9 +12,14 @@ export const backgrounds = [
   ['Violeta', '#42316b', '#1b122c'],
 ]
 
-export const templates = [
-  ['venue', 'Apresentação do espaço'], ['offer', 'Promoção de locação'],
-]
+export function filterModels(models, category, query) {
+  const normalize = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+  const tokens = normalize(query).trim().split(/\s+/).filter(Boolean)
+  return models.filter(item => {
+    const searchText = normalize([item.title, item.group, item.keywords, formats[item.format][2]].join(' '))
+    return (!category || item.group === category) && tokens.every(token => searchText.includes(token))
+  })
+}
 
 export function designPage(template, width, height) {
   const promotion = template === 'offer'
@@ -41,16 +47,18 @@ export function designPage(template, width, height) {
 }
 
 export const homeModels = [
-  { id: 'venue', title: 'Apresentação do espaço', group: 'Espaço de festas', format: 'retrato' },
-  { id: 'offer', title: 'Promoção de locação', group: 'Espaço de festas', format: 'retrato' },
-  { id: 'story', title: 'Reserve sua data', group: 'Agenda e visitas', format: 'story' },
-  { id: 'carousel', title: 'Além do Horizonte', group: 'Carrossel editorial', format: 'retrato' },
+  { id: 'venue', title: 'Apresentação do espaço', group: 'Eventos', format: 'retrato', keywords: 'local espaço de festas piscina salão Casa Góes' },
+  { id: 'offer', title: 'Promoção de locação', group: 'Eventos', format: 'retrato', keywords: 'vendas oferta espaço de festas preço Casa Góes' },
+  { id: 'story', title: 'Reserve sua data', group: 'Eventos', format: 'story', keywords: 'agenda visitas espaço de festas Casa Góes' },
+  { id: 'carousel', title: 'Além do Horizonte', group: 'Redes sociais', format: 'retrato', keywords: 'carrossel editorial viagem fotos' },
+  ...categoryModels,
 ]
 
 export function templateProject(id) {
   if (id === 'carousel') return demoProject()
   const model = homeModels.find(item => item.id === id)
   if (!model) return blankProject()
+  if (model.layouts) return { ...blankProject(model.title, model.format), pages: catalogPages(model) }
   const [width, height] = formats[model.format]
   const page = designPage(id === 'story' ? 'venue' : id, width, height)
   if (id === 'story') {
@@ -60,4 +68,17 @@ export function templateProject(id) {
     page.layers[3].text = 'Fale com a equipe'
   }
   return { ...blankProject(model.title, model.format), pages: [page] }
+}
+
+export function fitPages(pages, fromWidth, fromHeight, width, height) {
+  if (fromWidth === width && fromHeight === height) return pages
+  const ratio = Math.min(width / fromWidth, height / fromHeight)
+  const dx = (width - fromWidth * ratio) / 2
+  const dy = (height - fromHeight * ratio) / 2
+  return pages.map(page => ({ ...page, layers: page.layers.map(layer => ({
+    ...layer, x: Math.round(layer.x * ratio + dx), y: Math.round(layer.y * ratio + dy),
+    w: Math.max(1, Math.round(layer.w * ratio)), h: Math.max(1, Math.round(layer.h * ratio)),
+    ...(layer.kind === 'text' ? { size: Math.max(1, Math.round(layer.size * ratio)) } : {}),
+    ...(layer.strokeWidth ? { strokeWidth: Math.max(1, Math.round(layer.strokeWidth * ratio)) } : {}),
+  })) }))
 }

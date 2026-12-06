@@ -5,6 +5,10 @@ export const formats = {
   quadrado: [1080, 1080, 'Quadrado · 1:1'],
   story: [1080, 1920, 'Story · 9:16'],
   paisagem: [1920, 1080, 'Paisagem · 16:9'],
+  pin: [1000, 1500, 'Pin · 2:3'],
+  banner: [2560, 1440, 'Banner · 16:9'],
+  a4: [2480, 3508, 'A4 · 210 × 297 mm'],
+  cartao: [1050, 600, 'Cartão · 3,5 × 2 pol.'],
 }
 export const uid = () => crypto.randomUUID()
 export const adjustments = { brightness: 100, contrast: 100, saturation: 100 }

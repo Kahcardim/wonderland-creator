@@ -28,6 +28,20 @@ Use PowerShell no Windows com `$env:ONNXRUNTIME_NODE_INSTALL = "skip"` antes de 
 - **Conta-gotas** captura a cor da composição visível. **Favoritos do estúdio** guarda logos, imagens, cores, camadas e páginas completas para reaproveitar em qualquer projeto do mesmo navegador.
 - **Exportar** permite escolher a página atual, todas ou uma seleção. PNG, JPG e WebP saem individualmente ou em ZIP numerado. PDF multipágina reúne as páginas em um arquivo, e PNG contínuo une as imagens na vertical ou na horizontal. Escolha 0,5×, 1× ou 2×. JPG e WebP têm controle de qualidade.
 
+## Galeria de modelos
+
+A galeria reúne 22 modelos originais editáveis. Busque por tema, uso ou formato e filtre por categoria. Carrosséis, portfólio e cartão de visita têm prévia das páginas antes de criar o projeto. A biblioteca do editor também insere um modelo completo no projeto atual, adaptado à prancheta.
+
+**Personalizar modelo** abre as fotos substituíveis e as paletas. Troque fotos por arquivo ou arraste mídias sobre as molduras na prancheta. As paletas atualizam as cores do modelo e, opcionalmente, a combinação de fontes. Em um modelo de várias páginas, a paleta pode ser aplicada à coleção em uma edição que pode ser desfeita.
+
+As categorias foram priorizadas pela seleção das galerias oficiais e pelos fluxos do Maker, da Casa Góes e do portfólio. Os modelos incluem feed, story, carrossel, thumbnail, banner, colagem, convite, flyer, catálogo, cartão de visita e apresentações. Pin 2:3, banner, A4 e cartão também podem ser abertos em branco. Os PDFs A4 e de cartão usam o tamanho físico do preset e saem em RGB.
+
+- [Galeria de modelos do Canva](https://www.canva.com/templates/)
+- [Molduras do Canva](https://www.canva.com/help/using-frames/)
+- [Combinações de cores e fontes do Canva](https://www.canva.com/pt_br/help/color-and-font-combinations/)
+- [Modelos do Adobe Stock no Photoshop](https://helpx.adobe.com/photoshop/desktop/create-open-import-images/create-images/create-documents-from-adobe-stock-templates.html)
+- [Pranchetas no Photoshop](https://helpx.adobe.com/photoshop/desktop/create-manage-layers/layout-design-tools/create-artboard-documents.html)
+
 ## Arquitetura
 
 React e Vite organizam a interface. Canvas 2D usa a mesma composição para a edição, miniaturas e exportação. IndexedDB salva cada projeto no dispositivo e o histórico recente de edições fica em memória. Fotos importadas são limitadas a 30 MB e redimensionadas para até 4096 px no maior lado para reduzir a pressão de memória em celulares. Na primeira execução do recorte, o navegador carrega o runtime distribuído com o editor e baixa aproximadamente 44 MB de pesos do Hugging Face. As fotos são processadas no Web Worker do navegador.

@@ -1,12 +1,16 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { Favorites } from './Favorites'
 import { backgroundEffects, shapes } from './effects'
-import { backgrounds, frames, templates } from './design'
+import { backgrounds, filterModels, frames, homeModels } from './design'
+import { TemplateSearch, TemplateStyles } from './TemplateControls'
 
-export function DesignLibrary({ panel, setPanel, media, actions }) {
+export function DesignLibrary({ panel, setPanel, media, pages, page, actions }) {
+  const [category, setCategory] = useState('')
+  const [query, setQuery] = useState('')
+  const models = filterModels(homeModels, category, query)
   return <div className="panel-body design-library">
     <nav className="design-tabs" aria-label="Categorias da biblioteca">
-      {[['media', 'Mídias'], ['frames', 'Molduras'], ['backgrounds', 'Fundos'], ['templates', 'Modelos'], ['objects', 'Objetos'], ['favorites', 'Favoritos']].map(([id, name]) =>
+      {[['media', 'Mídias'], ['frames', 'Molduras'], ['backgrounds', 'Fundos'], ['templates', 'Modelos'], ['objects', 'Objetos'], ['favorites', 'Favoritos'], ['styles', 'Estilos']].map(([id, name]) =>
         <button className="quiet" key={id} aria-pressed={panel === id} onClick={() => setPanel(id)}>{name}</button>
       )}
     </nav>
@@ -14,7 +18,10 @@ export function DesignLibrary({ panel, setPanel, media, actions }) {
       <button className="quiet" onClick={actions.importMedia}>Importar fotos</button>
       {!media.length && <p className="muted">As fotos importadas ficam disponíveis neste projeto.</p>}
       {media.map(asset => <div className="media-card" key={asset.id}>
-        <img alt="" src={asset.src}/>
+        <img alt="" src={asset.src} draggable onDragStart={event => {
+          event.dataTransfer.setData('application/x-wonderland-media', asset.id)
+          event.dataTransfer.effectAllowed = 'copy'
+        }}/>
         <div>
           <strong title={asset.name}>{asset.name}</strong>
           {asset.width && asset.height && <small className="muted">{asset.width} × {asset.height} px</small>}
@@ -55,8 +62,13 @@ export function DesignLibrary({ panel, setPanel, media, actions }) {
       <span className={'object-sample object-' + id}/>{name}
     </button>)}</div>}
     {panel === 'favorites' && <Favorites items={actions.favorites} actions={actions.favoriteActions}/>}
-    {panel === 'templates'  && templates.map(([id, label]) =>
-      <button className="quiet design-template" key={id} onClick={() => actions.template(id)}>{label}</button>
-    )}
+    {panel === 'templates' && <>
+      <TemplateSearch models={homeModels} category={category} query={query} onCategory={setCategory} onQuery={setQuery} compact/>
+      {!models.length && <p className="muted">Nenhum modelo encontrado.</p>}
+      {models.map(({ id, title, layouts }) => <button className="quiet design-template" key={id} onClick={() => actions.template(id)}>
+        <span>{title}</span>{(layouts?.length || (id === 'carousel' ? 3 : 1)) > 1 && <small>{layouts?.length || 3} páginas</small>}
+      </button>)}
+    </>}
+    {panel === 'styles' && <TemplateStyles pages={pages} page={page} actions={actions}/>}
   </div>
 }

@@ -74,6 +74,13 @@ function framePath(ctx, frame, w, h, inset = 0) {
   } else ctx.rect(x, y, w, h)
 }
 
+export function containsFramePoint(layer, point) {
+  const position = localPoint(layer, point)
+  const ctx = canvasOf(1, 1).getContext('2d')
+  framePath(ctx, layer.frame, layer.w, layer.h)
+  return ctx.isPointInPath(position.x, position.y)
+}
+
 export function pageSources(page) {
   return [...new Set([page.backgroundImage, ...page.layers.filter(layer => !layer.hidden).flatMap(layer => [layer.src, layer.maskBase])].filter(Boolean))]
 }
@@ -106,7 +113,7 @@ function maskedPhoto(layer, image, base, source, scale) {
   return result
 }
 
-export function drawPage(canvas, page, w, h, images) {
+export function drawPage(canvas, page, w, h, images, showSlots = false) {
   const ctx = canvas.getContext('2d')
   ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0)
   ctx.clearRect(0, 0, w, h)
@@ -139,6 +146,27 @@ export function drawPage(canvas, page, w, h, images) {
       framePath(ctx, layer.frame, layer.w, layer.h)
       ctx.fillStyle = layer.fill
       ctx.fill()
+      if (showSlots && layer.templateSlot && !layer.src) {
+        ctx.save()
+        ctx.clip()
+        const step = Math.max(12, Math.min(layer.w, layer.h) / 10)
+        ctx.strokeStyle = layer.color
+        ctx.globalAlpha *= .19
+        ctx.lineWidth = step * .055
+        ctx.beginPath()
+        for (let start = -layer.h; start < layer.w; start += step) {
+          ctx.moveTo(start, 0)
+          ctx.lineTo(start + layer.h, layer.h)
+        }
+        ctx.stroke()
+        ctx.globalAlpha = .9
+        ctx.fillStyle = layer.color
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.font = `600 ${step * .7}px sans-serif`
+        ctx.fillText(layer.templateSlot, layer.w / 2, layer.h * (layer.frame === 'arch' ? .67 : .5), layer.w * .66)
+        ctx.restore()
+      }
     }
     if ((layer.kind === 'image' || layer.kind === 'frame') && images.has(layer.src)) {
       ctx.save()
@@ -301,7 +329,8 @@ export async function exportPages(project, pages, dimensions, format, scale = 1,
     if (!blob || blob.type !== mime) throw new Error('Este navegador não oferece o formato escolhido.')
     if (pdf) {
       const picture = await pdf.embedPng(await blob.arrayBuffer())
-      const sheet = pdf.addPage([pageW * .75, pageH * .75])
+      const printSizes = { a4: [210 * 72 / 25.4, 297 * 72 / 25.4], cartao: [252, 144] }
+      const sheet = pdf.addPage(printSizes[project.format] || [pageW * .75, pageH * .75])
       sheet.drawImage(picture, { x: 0, y: 0, width: sheet.getWidth(), height: sheet.getHeight() })
       continue
     }
