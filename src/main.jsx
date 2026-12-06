@@ -4,14 +4,16 @@ import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Brush, ChevronDown, Copy, Download, Eraser,
   Eye, EyeOff, ImagePlus, House, Layers3, Library, Lock, Maximize, Minus, MousePointer2, Plus, Redo2,
   RotateCcw, ScanLine, SlidersHorizontal, Sparkles, Square, Stamp, Trash2, Type, Undo2,
-  Unlock, X,
+  Pipette, Star, Unlock, X,
 } from 'lucide-react'
 import '@fontsource-variable/inter'
 import { fontOf, fontRequests, fonts, loadFonts } from './typography'
 import butlerLicense from './assets/fonts/Butler-EULA.pdf?url'
-import { adjustments, blankProject, demoProject, formats, listProjects, loadProject, newLayer, newPage, saveProject, uid } from './project'
+import { adjustments, blankProject, demoProject, formats, changeFavorite, listFavorites, listProjects, loadProject, newLayer, newPage, saveProject, uid } from './project'
 import { applyBrush, drawPage, exportPages, imageOf, importPhoto, localPoint, pageSources, preload, sourceRect } from './raster'
 import { designPage, frames, homeModels, templateProject } from './design'
+import { transformedLayer } from './geometry'
+import { photoEffects, photoFilter } from './effects'
 import { DesignLibrary } from './DesignLibrary'
 import { StudioHome } from './StudioHome'
 import './style.css'
@@ -21,10 +23,13 @@ const tools = [
   ['import', ImagePlus, 'Importar'],
   ['text', Type, 'Texto'],
   ['shape', Square, 'Forma'],
+  ['eyedropper', Pipette, 'Conta-gotas'],
+  ['favorites', Star, 'Favoritos do estúdio'],
   ['cutout', Sparkles, 'Tirar fundo'],
   ['erase', Eraser, 'Borracha'],
   ['clone', Stamp, 'Remover objeto'],
 ]
+const imageTypes = 'image/jpeg,image/png,image/webp,image/avif,image/gif,image/bmp'
 const readScreen = () => location.hash === '#editor' ? 'editor' : 'home'
 const isNarrow = () => window.matchMedia('(max-width:740px)').matches
 const clampDock = size => Math.min(174, Math.max(84, size))
@@ -81,15 +86,15 @@ function Field({ label, value, onCommit, min, max }) {
   /></label>
 }
 
-function Range({ label, value, onDraft, onCommit, min = 0, max = 200 }) {
+function Range({ label, value, onDraft, onCommit, min = 0, max = 200, unit = '%' }) {
   const [draft, setDraft] = useState(value)
   useEffect(() => setDraft(value), [value])
   const finish = event => {
     const next = Number(event.currentTarget.value)
     if (next !== value) onCommit(next)
   }
-  return <label className="range"><span>{label}<output>{draft}%</output></span>
-    <input type="range" min={min} max={max} value={draft} onChange={event => {
+  return <label className="range"><span>{label}<output>{draft}{unit}</output></span>
+    <input aria-label={label} type="range" min={min} max={max} value={draft} onChange={event => {
       const next = Number(event.target.value)
       setDraft(next)
       onDraft?.(next)
@@ -124,12 +129,27 @@ function App() {
   const dockDrag = useRef(null)
   const strip = useRef(null)
   const homeInput = useRef(null)
+  const carouselInput = useRef(null)
+  const replaceInput = useRef(null)
+  const favoriteInput = useRef(null)
+  const favoriteUpload = useRef(null)
+  const colorTarget = useRef('auto')
+  const [favorites, setFavorites] = useState([])
+  const [favoriteCategory, setFavoriteCategory] = useState('logo')
+  const [exportIds, setExportIds] = useState([])
+  const [exportQuality, setExportQuality] = useState(94)
+  const [exportLayout, setExportLayout] = useState('vertical')
+  const [exportZip, setExportZip] = useState(false)
   const [pageId, setPageId] = useState(project.pages[0].id)
   const [selectedId, setSelectedId] = useState(null)
+  const [extraIds, setExtraIds] = useState([])
+  const [groupDraft, setGroupDraft] = useState(null)
+  const [guides, setGuides] = useState({})
   const [tab, setTab] = useState('layers')
   const [libraryPanel, setLibraryPanel] = useState('media')
   const [tool, setTool] = useState('select')
   const [brushSize, setBrushSize] = useState(44)
+  const [maskReveal, setMaskReveal] = useState(false)
   const [sample, setSample] = useState(null)
   const [sampling, setSampling] = useState(false)
   const [zoom, setZoom] = useState(1)
@@ -164,8 +184,16 @@ function App() {
   const selected = page.layers.find(layer => layer.id === selectedId)
   const imageSelected = !!selected?.src && !selected.locked && !selected.hidden
   const frameSelected = selected?.kind === 'frame' && !selected.locked && !selected.hidden
-  const visiblePage = draft && selected ? { ...page, layers: page.layers.map(layer => layer.id === selected.id ? { ...layer, ...draft } : layer) } : page
+  const selectedGroups = new Set(page.layers.filter(layer => layer.groupId && (layer.id === selectedId || extraIds.includes(layer.id))).map(layer => layer.groupId))
+  const selectionLayers = page.layers.filter(layer => layer.id === selectedId || extraIds.includes(layer.id) || selectedGroups.has(layer.groupId))
+  const visiblePage = draft || groupDraft ? { ...page, layers: page.layers.map(layer => {
+    const changes = groupDraft?.[layer.id] || (layer.id === selectedId ? draft : null)
+    return changes ? { ...layer, ...changes } : layer
+  }) } : page
   const size = Math.round(fit * zoom)
+  const pagesToExport = exportScope === 'all' ? project.pages : exportScope === 'custom'
+    ? project.pages.filter(item => exportIds.includes(item.id)) : [page]
+  useEffect(() => { listFavorites().then(setFavorites).catch(() => {}) }, [])
 
   function notify(copy) {
     setMessage(copy)
@@ -344,6 +372,8 @@ function App() {
   function switchTo(id) {
     setPageId(id)
     setSelectedId(null)
+    setExtraIds([])
+    setGroupDraft(null)
     setTool('select')
     setDraft(null)
     setSample(null)
@@ -351,6 +381,7 @@ function App() {
   }
 
   function selectLayer(id) {
+    setExtraIds([])
     setSelectedId(id)
     setSample(null)
     setSampling(false)
@@ -394,13 +425,53 @@ function App() {
     switchTo(newItem.id)
   }
 
+  function toggleLayerSelection(layer) {
+    if (layer.locked || layer.hidden) return
+    if (!selected) return selectLayer(layer.id)
+    const group = layer.groupId ? page.layers.filter(item => item.groupId === layer.groupId) : [layer]
+    const ids = group.map(item => item.id)
+    const existing = selectionLayers.map(item => item.id)
+    const next = existing.includes(layer.id) ? existing.filter(id => !ids.includes(id)) : [...existing, ...ids]
+    setSelectedId(next.includes(selectedId) ? selectedId : next.at(-1) ?? null)
+    setExtraIds(next)
+  }
+
+  function groupSelection() {
+    const ids = selectionLayers.filter(layer => !layer.locked && !layer.hidden).map(layer => layer.id)
+    if (ids.length < 2) return
+    const groupId = uid()
+    updatePage(current => ({ ...current, layers: current.layers.map(layer => ids.includes(layer.id) ? { ...layer, groupId } : layer) }))
+    setExtraIds([])
+  }
+
+  function ungroupSelection() {
+    const ids = selectionLayers.map(layer => layer.id)
+    updatePage(current => ({ ...current, layers: current.layers.map(layer => ids.includes(layer.id) ? { ...layer, groupId: null } : layer) }))
+    setExtraIds(ids)
+  }
+
+  function alignSelection(alignment) {
+    const layers = selectionLayers.filter(layer => !layer.locked && !layer.hidden)
+    const x = Math.min(...layers.map(layer => layer.x))
+    const right = Math.max(...layers.map(layer => layer.x + layer.w))
+    const changes = new Map(layers.map(layer => [layer.id, alignment === 'left' ? x : Math.round((x + right - layer.w) / 2)]))
+    updatePage(current => ({ ...current, layers: current.layers.map(layer => changes.has(layer.id) ? { ...layer, x: changes.get(layer.id) } : layer) }))
+  }
+
   function duplicateLayer() {
-    if (selected) insertLayer(newLayer(selected.kind, { ...selected, id: uid(), name: selected.name + ' · cópia', x: selected.x + 24, y: selected.y + 24, locked: false }))
+    if (!selected) return
+    const groupId = selectionLayers.length > 1 ? uid() : null
+    const copies = selectionLayers.map(layer => newLayer(layer.kind, {
+      ...layer, id: uid(), groupId, name: layer.name + ' · cópia', x: layer.x + 24, y: layer.y + 24, locked: false,
+    }))
+    updatePage(current => ({ ...current, layers: [...current.layers, ...copies] }))
+    selectLayer(copies.at(-1).id)
   }
 
   function deleteLayer() {
     if (!selected || selected.locked) return
-    updatePage(current => ({ ...current, layers: current.layers.filter(layer => layer.id !== selected.id) }))
+    const ids = new Set(selectionLayers.filter(layer => !layer.locked).map(layer => layer.id))
+    updatePage(current => ({ ...current, layers: current.layers.filter(layer => !ids.has(layer.id)) }))
     selectLayer(null)
   }
 
@@ -420,6 +491,7 @@ function App() {
         }
       }
       if (event.key === 'Delete') deleteLayer()
+      if (event.key.toLowerCase() === 'i' && !event.ctrlKey && !event.metaKey && !event.altKey) pickColor()
       if (event.key === 'Escape') { setTool('select'); selectLayer(null) }
     }
     window.addEventListener('keydown', shortcut)
@@ -451,7 +523,7 @@ function App() {
 
   function useMedia(asset) {
     if (frameSelected) {
-      patchLayer({ src: asset.src, original: asset.src, ...adjustments, cropX: 0, cropY: 0 })
+      patchLayer({ src: asset.src, original: asset.src, ...adjustments, cropX: 0, cropY: 0, focusX: 50, focusY: 50, maskBase: null, maskStrokes: [] })
       selectLayer(selected.id)
     } else insertLayer(photoLayer(asset))
   }
@@ -490,6 +562,143 @@ function App() {
     if (errors.length) notify(errors[0])
   }
 
+  function openLibrary(category) {
+    setLibraryPanel(category)
+    setTab('library')
+    setPanelOpen(true)
+  }
+
+  function openAdjust(section) {
+    setTab('adjust')
+    setPanelOpen(true)
+    if (section) requestAnimationFrame(() => document.getElementById(section)?.scrollIntoView({ block: 'nearest' }))
+  }
+
+  async function importCarousel(files) {
+    if (!files.length) return
+    const fromHome = screen === 'home'
+    const projectId = project.id
+    const target = page.id
+    const assets = []
+    let skipped = Math.max(0, files.length - 20)
+    for (const file of files.slice(0, 20)) {
+      try { assets.push({ id: uid(), name: file.name, ...await importPhoto(file) }) }
+      catch { skipped++ }
+    }
+    if (!assets.length) return notify('Nenhuma foto válida para o carrossel.')
+    if (fromHome) {
+      const next = blankProject('Carrossel de fotos', 'retrato')
+      next.pages = []
+      next.media = []
+      populate(next, 0, false)
+      openProject(next)
+    } else if (model.current.id === projectId) {
+      let inserted
+      commit(current => {
+        const index = current.pages.findIndex(item => item.id === target)
+        if (index < 0) return current
+        const first = current.pages[0]
+        const empty = current.pages.length === 1 && !first.layers.length && first.background === '#19152c' &&
+          !first.backgroundImage && !first.backgroundEffect && !first.backgroundEnd && first.name === 'Página 1'
+        const next = { ...current, pages: [...current.pages], media: [...(current.media || [])] }
+        inserted = populate(next, empty ? 0 : index + 1, empty)
+        return inserted ? next : current
+      })
+      if (!inserted) return notify('Nenhuma página adicionada. Confira o limite de 20 páginas.')
+      switchTo(inserted)
+    } else return
+    notify(skipped ? `Carrossel importado. ${skipped} arquivo(s) pulado(s) por formato, tamanho ou limite de páginas.` : 'Carrossel importado.')
+
+    function populate(next, position, replaceEmpty) {
+      const [w, h] = formats[next.format]
+      const available = 20 - next.pages.length + Number(replaceEmpty)
+      const included = assets.slice(0, available)
+      skipped += assets.length - included.length
+      const pages = included.map(asset => ({
+        ...newPage(asset.name.replace(/\.[^.]+$/, '').slice(0, 50)),
+        layers: [newLayer('image', { ...adjustments, name: asset.name, src: asset.src, original: asset.src, x: 0, y: 0, w, h })],
+      }))
+      next.pages.splice(position, Number(replaceEmpty), ...pages)
+      next.media.push(...included)
+      return pages[0]?.id
+    }
+  }
+
+  function replaceMedia(asset, target = { pageId: page.id, id: selectedId, projectId: project.id }) {
+    if (model.current.id !== target.projectId) return
+    const layer = model.current.pages.find(item => item.id === target.pageId)?.layers.find(item => item.id === target.id)
+    if (!layer || layer.locked || !['image', 'frame'].includes(layer.kind)) return
+    commit(current => ({
+      ...current,
+      media: (current.media || []).some(item => item.id === asset.id) ? current.media : [...(current.media || []), asset],
+      pages: current.pages.map(item => item.id !== target.pageId ? item : {
+        ...item, layers: item.layers.map(entry => entry.id !== target.id ? entry : {
+          ...entry, name: asset.name, src: asset.src, original: asset.src, cropX: 0, cropY: 0, focusX: 50, focusY: 50, maskBase: null, maskStrokes: [],
+        }),
+      }),
+    }))
+    notify('Foto trocada.')
+  }
+
+  async function saveFavorite(type, name, asset) {
+    const color = selected && !selected.locked && selected.kind !== 'image' ? selected.color : page.background || '#19152c'
+    const data = type === 'color' ? { color, name: name || color }
+      : type === 'page' ? { page, width, height, name: name || page.name }
+      : type === 'part' && selected ? { layers: selectionLayers, width, height, name: name || selected.name }
+      : asset || imageSelected ? {
+        asset: asset || { id: uid(), src: selected.src, name: selected.name },
+        name: name || asset?.name || selected.name,
+      } : null
+    if (!data) return
+    try {
+      await changeFavorite(uid(), { type, ...data })
+      setFavorites(await listFavorites())
+      notify('Salvo em Favoritos.')
+    } catch { notify('Não foi possível salvar o favorito neste navegador.') }
+  }
+
+  function pickColor(target = 'auto') {
+    colorTarget.current = target
+    setPanelOpen(false)
+    setTool('eyedropper')
+  }
+
+  function applyColor(color, target = 'auto') {
+    if (target !== 'background' && selected && !selected.locked && selected.kind !== 'image') patchLayer({ color })
+    else setBackground({ background: color })
+    notify(`Cor aplicada: ${color.toUpperCase()}`)
+  }
+
+  function useFavorite(item) {
+    if (item.color) return applyColor(item.color)
+    if (item.asset) return useMedia(item.asset)
+    const ratio = Math.min(width / item.width, height / item.height)
+    const transform = layer => newLayer(layer.kind, {
+      ...layer, id: uid(), groupId: null, x: Math.round(layer.x * ratio), y: Math.round(layer.y * ratio),
+      w: Math.max(1, Math.round(layer.w * ratio)), h: Math.max(1, Math.round(layer.h * ratio)),
+      ...(layer.size ? { size: Math.max(1, Math.round(layer.size * ratio)) } : {}),
+    })
+    if (item.page) {
+      if (project.pages.length >= 20) return notify('O carrossel comporta até 20 páginas.')
+      const next = { ...item.page, id: uid(), layers: item.page.layers.map(transform) }
+      commit(current => ({ ...current, pages: [...current.pages.slice(0, index + 1), next, ...current.pages.slice(index + 1)] }))
+      switchTo(next.id)
+    } else {
+      const groupId = item.layers.length > 1 ? uid() : null
+      const layers = item.layers.map(layer => ({ ...transform(layer), groupId, locked: false, hidden: false }))
+      updatePage(current => ({ ...current, layers: [...current.layers, ...layers] }))
+      selectLayer(layers.at(-1).id)
+    }
+  }
+
+  function addShape(shape, name) {
+    const side = Math.round(Math.min(width, height) * .36)
+    const h = shape === 'rectangle' ? Math.round(side * .72) : side
+    insertLayer(newLayer('shape', { name, shape, color: '#f4a6d3', w: side, h,
+      x: Math.round((width - side) / 2), y: Math.round((height - h) / 2) }))
+    openAdjust()
+  }
+
   function cutout() {
     if (!imageSelected || busy) return
     const target = page.id
@@ -519,7 +728,7 @@ function App() {
           if (done) return
           const layer = model.current.pages.find(item => item.id === target)?.layers.find(item => item.id === id)
           if (layer?.src === src) {
-            patchLayer({ src: reader.result }, id, target, src)
+            patchLayer({ maskBase: reader.result, maskStrokes: [] }, id, target, src)
             notify('Fundo removido.')
           } else notify('A imagem mudou durante o processamento.')
           finish()
@@ -542,25 +751,38 @@ function App() {
       setPanelOpen(true)
       return
     }
-    if (next === 'shape') {
-      insertLayer(newLayer('shape', { name: 'Retângulo', color: '#f4a6d3', w: 400, h: 350 }))
-      setTab('adjust')
-      setPanelOpen(true)
-      return
-    }
+    if (next === 'favorites') return openLibrary('favorites')
+    if (next === 'shape') return openLibrary('objects')
+    if (next === 'eyedropper') return pickColor()
     setTool(next)
+    setMaskReveal(false)
     setSample(null)
     setSampling(next === 'clone')
   }
 
   function pointFrom(event) {
-    const bounds = event.currentTarget.getBoundingClientRect()
+    const bounds = overlay.current.getBoundingClientRect()
     return { x: (event.clientX - bounds.left) * width / bounds.width, y: (event.clientY - bounds.top) * height / bounds.height }
   }
 
   function begin(event) {
     if (event.button !== 0) return
     const point = pointFrom(event)
+    if (tool === 'eyedropper') {
+      const canvas = overlay.current.parentElement.querySelector('canvas')
+      const pixel = canvas.getContext('2d').getImageData(
+        Math.max(0, Math.min(canvas.width - 1, Math.floor(point.x / width * canvas.width))),
+        Math.max(0, Math.min(canvas.height - 1, Math.floor(point.y / height * canvas.height))), 1, 1).data
+      if (!pixel?.[3]) return notify('Escolha uma área com cor na prancheta.')
+      const color = '#' + [...pixel.slice(0, 3)].map(channel => channel.toString(16).padStart(2, '0')).join('')
+      if (colorTarget.current === 'favorite') {
+        changeFavorite('color-' + color, { type: 'color', color, name: color.toUpperCase() })
+          .then(listFavorites).then(items => { setFavorites(items); notify('Cor salva em Favoritos.'); openLibrary('favorites') })
+          .catch(() => notify('Não foi possível salvar a cor.'))
+      } else applyColor(color, colorTarget.current)
+      setTool('select')
+      return
+    }
     if (tool !== 'select') {
       if (!imageSelected) return
       const local = localPoint(selected, point)
@@ -578,10 +800,20 @@ function App() {
         const local = localPoint(candidate, point)
         return local.x >= 0 && local.x <= candidate.w && local.y >= 0 && local.y <= candidate.h
       })
-      selectLayer(layer?.id ?? null)
+      if (event.shiftKey && layer) return toggleLayerSelection(layer)
+      const isSelected = layer && selectionLayers.includes(layer)
+      if (!isSelected) selectLayer(layer?.id ?? null)
       if (!layer) return
-      pointer.current = { point, layer, x: layer.x, y: layer.y }
+      const layers = isSelected ? selectionLayers : layer.groupId ? page.layers.filter(item => item.groupId === layer.groupId) : [layer]
+      pointer.current = { point, layer, layers: layers.filter(item => !item.locked && !item.hidden) }
     }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function beginTransform(event, handle) {
+    if (event.button !== 0 || !selected || selected.locked) return
+    event.preventDefault()
+    pointer.current = { layer: selected, handle, point: pointFrom(event) }
     event.currentTarget.setPointerCapture(event.pointerId)
   }
 
@@ -606,9 +838,38 @@ function App() {
       entry.points.push(point)
       return
     }
-    entry.x = Math.round(entry.layer.x + point.x - entry.point.x)
-    entry.y = Math.round(entry.layer.y + point.y - entry.point.y)
-    setDraft({ x: entry.x, y: entry.y })
+    if (entry.handle) {
+      entry.patch = transformedLayer(entry.layer, entry.handle, entry.point, point, event.shiftKey)
+      setDraft(entry.patch)
+      return
+    }
+    let dx = point.x - entry.point.x
+    let dy = point.y - entry.point.y
+    const xs = [0, width / 2, width]
+    const ys = [0, height / 2, height]
+    const moving = new Set(entry.layers.map(layer => layer.id))
+    for (const layer of page.layers) {
+      if (!moving.has(layer.id) && !layer.hidden && !layer.angle) {
+        xs.push(layer.x, layer.x + layer.w / 2, layer.x + layer.w)
+        ys.push(layer.y, layer.y + layer.h / 2, layer.y + layer.h)
+      }
+    }
+    const snap = (values, targets) => {
+      let best = { delta: width / size * 6 }
+      for (const value of values) for (const target of targets) {
+        const delta = target - value
+        if (Math.abs(delta) < Math.abs(best.delta)) best = { delta, target }
+      }
+      return best
+    }
+    const { x, y, w, h } = entry.layer
+    const gx = snap([x + dx, x + dx + w / 2, x + dx + w], xs)
+    const gy = snap([y + dy, y + dy + h / 2, y + dy + h], ys)
+    if (!event.altKey && gx.target !== undefined) dx += gx.delta
+    if (!event.altKey && gy.target !== undefined) dy += gy.delta
+    setGuides(event.altKey ? {} : { x: gx.target, y: gy.target })
+    entry.changes = Object.fromEntries(entry.layers.map(layer => [layer.id, { x: Math.round(layer.x + dx), y: Math.round(layer.y + dy) }]))
+    setGroupDraft(entry.changes)
   }
 
   async function end(event) {
@@ -616,34 +877,48 @@ function App() {
     if (!entry) return
     pointer.current = null
     setDraft(null)
+    setGroupDraft(null)
+    setGuides({})
     const ctx = overlay.current.getContext('2d')
     ctx.resetTransform()
     ctx.clearRect(0, 0, overlay.current.width, overlay.current.height)
     if (event.type === 'pointercancel') return
     if (entry.layer) {
-      if (entry.x !== entry.layer.x || entry.y !== entry.layer.y) patchLayer({ x: entry.x, y: entry.y }, entry.layer.id)
+      if (entry.patch) patchLayer(entry.patch, entry.layer.id)
+      if (entry.changes) updatePage(current => ({ ...current, layers: current.layers.map(layer =>
+        entry.changes[layer.id] ? { ...layer, ...entry.changes[layer.id] } : layer) }))
       return
     }
     if (!imageSelected) return
     try {
       const image = await imageOf(selected.src)
       const area = sourceRect(selected, image)
-      const mapped = point => ({ x: area.x + point.x / selected.w * area.w, y: area.y + point.y / selected.h * area.h })
+      const mapped = point => ({
+        x: area.x + (selected.flipX ? selected.w - point.x : point.x) / selected.w * area.w,
+        y: area.y + (selected.flipY ? selected.h - point.y : point.y) / selected.h * area.h,
+      })
       const points = entry.points.map(point => mapped(localPoint(selected, point)))
+      const strokeSize = brushSize * area.w / selected.w
+      if (tool === 'erase') {
+        updatePage(current => ({ ...current, layers: current.layers.map(layer =>
+          layer.id === selected.id && layer.src === selected.src
+            ? { ...layer, maskStrokes: [...(layer.maskStrokes || []), { points, size: strokeSize, reveal: maskReveal }] } : layer) }))
+        return
+      }
       const origin = tool === 'clone' && sample ? mapped(sample) : null
       const offset = origin && { x: points[0].x - origin.x, y: points[0].y - origin.y }
-      const src = applyBrush(image, points, brushSize * area.w / selected.w, offset)
+      const src = applyBrush(image, points, strokeSize, offset)
       patchLayer({ src }, selected.id, page.id, selected.src)
     } catch (error) { notify(error.message) }
   }
 
-  const selection = selected && !selected.hidden ? { ...selected, ...draft } : null
+  const outlines = visiblePage.layers.filter(layer => !layer.hidden && selectionLayers.some(item => item.id === layer.id))
   const forPosition = (property, max, min = 0) => ({
     value: selected[property], min, max,
     onCommit: value => patchLayer({ [property]: value }),
   })
   const forRange = property => ({
-    value: selected[property] || 0,
+    value: selected[property] ?? (property.startsWith('focus') ? 50 : 0),
     onDraft: value => setDraft({ [property]: value }),
     onCommit: value => patchLayer({ [property]: value }),
   })
@@ -668,7 +943,7 @@ function App() {
     {screen === 'home' ? <>
       <StudioHome templates={previews} recent={recent} onBlank={id => openProject(blankProject(undefined, id))}
         onTemplate={id => openProject(templateProject(id))} onRecent={openRecent}
-        onImport={() => homeInput.current.click()} Artboard={Artboard}/>
+        onImport={() => homeInput.current.click()} onCarousel={() => carouselInput.current.click()} Artboard={Artboard}/>
       {recentError && <p className="home-storage-error" role="status">Projetos locais indisponíveis neste navegador.</p>}
       <input type="file" hidden ref={homeInput} accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/bmp" onChange={event => {
         const [file] = event.target.files
@@ -678,7 +953,7 @@ function App() {
     </> : <main className="studio" style={{ '--mobile-dock': dockSize + 'px' }}>
       <nav className="rail" aria-label="Ferramentas">
         {tools.map(([id, Icon, label]) => <button key={id} className={tool === id ? 'tool active' : 'tool'} title={label}
-          aria-pressed={['select', 'erase', 'clone'].includes(id) ? tool === id : undefined}
+          aria-pressed={['select', 'erase', 'clone', 'eyedropper'].includes(id) ? tool === id : undefined}
           onClick={() => chooseTool(id)} disabled={['cutout', 'erase', 'clone'].includes(id) && (!imageSelected || (id === 'cutout' && !!busy))}>
           <Icon size={20}/><span>{label}</span>
         </button>)}
@@ -717,8 +992,22 @@ function App() {
             <IconButton icon={Maximize} label="Ajustar à tela" onClick={() => setZoom(1)}/></div>
         </div>
         {['erase', 'clone'].includes(tool) && <div className="brushbar"><Brush size={16}/><label>Pincel <input aria-label="Tamanho do pincel" type="range" min="8" max="180" value={brushSize} onChange={event => setBrushSize(Number(event.target.value))}/></label>
+          {tool === 'erase' && <button className="quiet" aria-pressed={maskReveal} onClick={() => setMaskReveal(!maskReveal)}>{maskReveal ? 'Modo: restaurar' : 'Modo: ocultar'}</button>}
           {tool === 'clone' && <button className="quiet" onClick={() => setSampling(true)}>{sampling ? 'Toque na área de origem' : 'Escolher origem'}</button>}
           <IconButton icon={X} label="Sair do pincel" onClick={() => setTool('select')}/>
+        </div>}
+        {tool === 'eyedropper' && <div className="brushbar"><Pipette size={16}/> Toque na prancheta para capturar uma cor
+          <IconButton icon={X} label="Sair do conta-gotas" onClick={() => setTool('select')}/></div>}
+        {tool === 'select' && (imageSelected || frameSelected) && <div className="brushbar photo-toolbar" aria-label="Editar foto">
+          <button className="quiet" onClick={() => replaceInput.current.click()}>Trocar foto</button>
+          <button className="quiet" onClick={() => openLibrary('media')}>Escolher mídia</button>
+          <button className="quiet" onClick={() => openLibrary('backgrounds')}>Fundo</button>
+          <button className="quiet" onClick={() => openLibrary('objects')}>Objetos</button>
+          {imageSelected && <>
+            <button className="quiet" onClick={() => openAdjust('photo-effects')}>Efeitos</button>
+            <button className="quiet" onClick={() => openAdjust('photo-adjustments')}>Ajustes da foto</button>
+            <button className="quiet" onClick={() => openAdjust('photo-crop')}>Recorte</button>
+          </>}
         </div>}
         <div className="stage" ref={stage}>
           <div className="stage-inner">
@@ -726,11 +1015,18 @@ function App() {
               <div className="sheet-caption"><span>{page.name}</span><span>{String(index + 1).padStart(2, '0')} / {String(project.pages.length).padStart(2, '0')}</span></div>
               <div className="sheet" style={{ width: size, height: size * height / width }}>
                 <Artboard page={visiblePage} width={width} height={height} size={Math.min(1800, size * Math.min(window.devicePixelRatio || 1, 2))} aria-label={'Prancheta: ' + page.name}/>
-                {selection && <div className="selection" style={{
+                {tool === 'select' && outlines.map(selection => <div className="selection" key={selection.id} style={{
                   left: selection.x / width * 100 + '%', top: selection.y / height * 100 + '%',
                   width: selection.w / width * 100 + '%', height: selection.h / height * 100 + '%',
                   transform: 'rotate(' + selection.angle + 'deg)',
-                }}/>}
+                }}>
+                  {!selection.locked && outlines.length === 1 && [['nw', 'superior esquerdo'], ['ne', 'superior direito'], ['sw', 'inferior esquerdo'], ['se', 'inferior direito'], ['rotate', '']].map(([handle, label]) =>
+                    <button key={handle} tabIndex={-1} type="button" className={'transform-handle handle-' + handle}
+                      aria-label={handle === 'rotate' ? 'Girar camada' : 'Redimensionar canto ' + label}
+                      onPointerDown={event => beginTransform(event, handle)} onPointerMove={move} onPointerUp={end} onPointerCancel={end}/>)}
+                </div>)}
+                {guides.x !== undefined && <div className="snap-guide vertical" style={{ left: guides.x / width * 100 + '%' }}/>}
+                {guides.y !== undefined && <div className="snap-guide horizontal" style={{ top: guides.y / height * 100 + '%' }}/>}
                 <canvas className={'pointer ' + tool} ref={overlay} width={size} height={Math.round(size * height / width)}
                   onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={end}/>
               </div>
@@ -755,7 +1051,8 @@ function App() {
               setDockSize(size => clampDock(size + (event.key === 'ArrowUp' ? 12 : -12)))
             }}><span/></button>
           <div className="page-heading"><div><Layers3 size={17}/><strong>Páginas</strong><span>{project.pages.length}</span></div>
-            <div><IconButton icon={ArrowLeft} label="Mover página para trás" disabled={index === 0} onClick={() => changePage('move', -1)}/>
+            <div><IconButton icon={ImagePlus} label="Carrossel com fotos" onClick={() => carouselInput.current.click()}/>
+              <IconButton icon={ArrowLeft} label="Mover página para trás" disabled={index === 0} onClick={() => changePage('move', -1)}/>
               <IconButton icon={ArrowRight} label="Mover página para frente" disabled={index === project.pages.length - 1} onClick={() => changePage('move', 1)}/>
               <IconButton icon={Copy} label="Duplicar página" onClick={() => changePage('copy')}/>
               <IconButton icon={Trash2} label="Remover página" disabled={project.pages.length === 1} onClick={() => changePage('delete')}/></div></div>
@@ -780,12 +1077,29 @@ function App() {
         </div>
         {tab === 'library' ? <DesignLibrary panel={libraryPanel} setPanel={setLibraryPanel} media={project.media || []}
           actions={{ imageSelected, frameSelected, frame: applyLibrary(addFrame), background: applyLibrary(setBackground), template: applyLibrary(insertTemplate),
-            useMedia: applyLibrary(useMedia), importMedia: () => libraryInput.current.click() }}/> : tab === 'layers' ? <div className="panel-body">
+            useMedia: applyLibrary(useMedia), importMedia: () => libraryInput.current.click(), replacing: imageSelected || frameSelected,
+            replaceMedia: applyLibrary(replaceMedia), backgroundColor: () => pickColor('background'), shape: addShape,
+            favoriteMedia: asset => saveFavorite('photo', '', asset), currentEffect: page.backgroundEffect || '',
+            backgroundEffect: effect => updatePage(item => ({ ...item, backgroundEffect: effect })),
+            favorites, favoriteActions: {
+              category: favoriteCategory, setCategory: setFavoriteCategory, imageSelected, hasSelection: !!selected, pageEmpty: !page.layers.length && !page.backgroundImage,
+              save: saveFavorite, use: applyLibrary(useFavorite), pickColor: () => pickColor('favorite'),
+              upload: (type, name) => { favoriteUpload.current = { type, name }; favoriteInput.current.click() },
+              remove: id => changeFavorite(id).then(listFavorites).then(setFavorites).catch(() => notify('Não foi possível excluir o favorito.')),
+            } }}/> : tab === 'layers' ? <div className="panel-body">
           <div className="panel-title"><strong>Camadas da página</strong><span>{page.layers.length}</span></div>
           {page.layers.length === 0 && <p className="muted">Importe uma foto ou adicione texto para começar.</p>}
+          {page.layers.length > 1 && <div className="multi-actions">
+            <button className="quiet" disabled={selectionLayers.filter(layer => !layer.locked && !layer.hidden).length < 2} onClick={groupSelection}>Agrupar</button>
+            <button className="quiet" disabled={!selectionLayers.some(layer => layer.groupId)} onClick={ungroupSelection}>Desagrupar</button>
+            <button className="quiet" disabled={selectionLayers.length < 2} onClick={() => alignSelection('left')}>Alinhar à esquerda</button>
+            <button className="quiet" disabled={selectionLayers.length < 2} onClick={() => alignSelection('center')}>Centralizar seleção</button>
+          </div>}
           {[...page.layers].reverse().map(layer => {
             const Icon = kindIcons[layer.kind]
             return <div key={layer.id} className={'layer-row ' + (selected?.id === layer.id ? 'active' : '')}>
+              {page.layers.length > 1 && <input type="checkbox" className="layer-check" aria-label={'Incluir na seleção: ' + layer.name}
+                checked={selectionLayers.includes(layer)} disabled={layer.locked || layer.hidden} onChange={() => toggleLayerSelection(layer)}/>}
               <button title={layer.name} aria-pressed={selected?.id === layer.id} onClick={() => { selectLayer(layer.id); setTool('select'); if (isNarrow()) setPanelOpen(false) }} className="layer-name"><span className={'layer-symbol ' + layer.kind}><Icon size={16}/></span><span>{layer.name}</span></button>
               <IconButton icon={layer.hidden ? EyeOff : Eye} label={(layer.hidden ? 'Mostrar ' : 'Ocultar ') + layer.name} onClick={() => patchLayer({ hidden: !layer.hidden }, layer.id)}/>
               <IconButton icon={layer.locked ? Lock : Unlock} label={(layer.locked ? 'Desbloquear ' : 'Bloquear ') + layer.name} onClick={() => patchLayer({ locked: !layer.locked }, layer.id)}/>
@@ -856,23 +1170,51 @@ function App() {
               </>}
             </>}
             {selected.src && <>
-              <h2>Foto</h2>
+              <h2 id="photo-effects">Efeitos da foto</h2>
               <PhotoResolution layer={selected}/>
-              <div className="presets">{[
-                ['Original', adjustments], ['Vivo', { saturation: 145, brightness: 108, contrast: 116 }],
-                ['P&B', { saturation: 0, brightness: 100, contrast: 115 }],
-              ].map(([label, value]) => <button className="quiet" key={label} onClick={() => patchLayer(value)}>{label}</button>)}</div>
+              <div className="design-grid effects-grid">{photoEffects.map(([label, value]) => <button className="quiet design-card" key={label} onClick={() => patchLayer(value)}>
+                <img src={selected.src} alt="" style={{ filter: photoFilter(value, .15) }}/>{label}
+              </button>)}</div>
+              <h2 id="photo-adjustments">Ajustes da foto</h2>
               <Range label="Brilho" {...forRange('brightness')}/><Range label="Contraste" {...forRange('contrast')}/><Range label="Saturação" {...forRange('saturation')}/>
-              <h2>Recorte central</h2>
+              <Range label="Matiz" unit="°" min={-180} max={180} {...forRange('hue')}/><Range label="Sépia" max={100} {...forRange('warmth')}/>
+              <Range label="Desfoque" unit=" px" max={30} {...forRange('blur')}/>
+              <div className="presets">
+                <button className="quiet" aria-pressed={!!selected.flipX} onClick={() => patchLayer({ flipX: !selected.flipX })}>Espelhar H</button>
+                <button className="quiet" aria-pressed={!!selected.flipY} onClick={() => patchLayer({ flipY: !selected.flipY })}>Espelhar V</button>
+              </div>
+              <h2 id="photo-crop">Recorte e enquadramento</h2>
               <Range label="Horizontal" max={45} {...forRange('cropX')}/><Range label="Vertical" max={45} {...forRange('cropY')}/>
-              {selected.src !== selected.original && <button className="quiet restore" onClick={() => patchLayer({ src: selected.original })}><RotateCcw size={15}/> Restaurar pixels originais</button>}
+              <Range label="Posição do recorte X" max={100} {...forRange('focusX')}/>
+              <Range label="Posição do recorte Y" max={100} {...forRange('focusY')}/>
+              {(selected.src !== selected.original || selected.maskBase || selected.maskStrokes?.length > 0) && <button className="quiet restore" onClick={() => patchLayer({ src: selected.original || selected.src, maskBase: null, maskStrokes: [] })}><RotateCcw size={15}/> Restaurar pixels originais</button>}
             </>}
           </div>}
         </div>}
         <footer className="inspector-footer"><span className="signal"/> {busy || 'Processamento local'}</footer>
       </aside>
     </main>}
-    <input type="file" ref={fileInput} multiple accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/bmp" hidden onChange={event => {
+    <input type="file" ref={carouselInput} data-carousel-upload multiple accept={imageTypes} hidden onChange={event => {
+      importCarousel([...event.target.files])
+      event.target.value = ''
+    }}/>
+    <input type="file" ref={replaceInput} data-replace-upload accept={imageTypes} hidden onChange={async event => {
+      const [file] = event.target.files
+      event.target.value = ''
+      if (!file) return
+      const target = { pageId: page.id, id: selectedId, projectId: project.id }
+      try { replaceMedia({ id: uid(), name: file.name, ...await importPhoto(file) }, target) }
+      catch (error) { notify(error.message) }
+    }}/>
+    <input type="file" ref={favoriteInput} data-favorite-upload accept={imageTypes} hidden onChange={async event => {
+      const [file] = event.target.files
+      event.target.value = ''
+      const config = favoriteUpload.current
+      if (!file || !config) return
+      try { await saveFavorite(config.type, config.name, { id: uid(), name: file.name, ...await importPhoto(file) }) }
+      catch (error) { notify(error.message) }
+    }}/>
+    <input type="file" ref={fileInput} data-layer-upload multiple accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/bmp" hidden onChange={event => {
       importFiles([...event.target.files])
       event.target.value = ''
     }}/>
@@ -902,22 +1244,35 @@ function App() {
         </div>}
       </> : <>
         <label className="stacked">Páginas<select aria-label="Páginas" value={exportScope} onChange={event => setExportScope(event.target.value)}>
-          <option value="page">Só a página atual</option><option value="all">Todas as páginas</option>
+          <option value="page">Só a página atual</option><option value="all">Todas as páginas</option><option value="custom">Escolher páginas</option>
         </select></label>
+        {exportScope === 'custom' && <fieldset className="export-checklist"><legend>Páginas para baixar</legend>
+          {project.pages.map((item, position) => <label key={item.id}><input type="checkbox" checked={exportIds.includes(item.id)}
+            onChange={event => setExportIds(ids => event.target.checked ? [...ids, item.id] : ids.filter(id => id !== item.id))}/>
+            {position + 1}. {item.name}</label>)}
+        </fieldset>}
         <label className="stacked">Arquivo<select aria-label="Arquivo" value={format} onChange={event => setFormat(event.target.value)}>
-          <option value="png">PNG</option><option value="jpeg">JPG</option><option value="webp">WebP</option>
+          <option value="png">PNG</option><option value="jpeg">JPG</option><option value="webp">WebP</option><option value="pdf">PDF multipágina</option><option value="strip">PNG contínuo</option>
         </select></label>
         <label className="stacked">Resolução<select value={exportScale} onChange={event => setExportScale(Number(event.target.value))}>
+          <option value={.5}>0,5× · {width / 2} × {height / 2} px</option>
           <option value={1}>Original · {width} × {height} px</option>
           <option value={2}>2× · {width * 2} × {height * 2} px</option>
         </select></label>
-        <p className="muted">{formatLabel} · {width * exportScale} × {height * exportScale} px{exportScope === 'all' && project.pages.length > 1 ? ' · ZIP numerado' : ''}</p>
-        <button className="primary" disabled={exporting} onClick={async () => {
+        {['jpeg', 'webp'].includes(format) && <label className="stacked">Qualidade ({exportQuality}%)
+          <input type="range" min="20" max="100" value={exportQuality} onChange={event => setExportQuality(Number(event.target.value))}/></label>}
+        {format === 'strip' && <label className="stacked">Direção<select value={exportLayout} onChange={event => setExportLayout(event.target.value)}>
+          <option value="vertical">Vertical</option><option value="horizontal">Horizontal</option>
+        </select></label>}
+        {['png', 'jpeg', 'webp'].includes(format) && pagesToExport.length === 1 && <label className="toggle"><input type="checkbox"
+          checked={exportZip} onChange={event => setExportZip(event.target.checked)}/> Compactar em ZIP</label>}
+        <p className="muted">{formatLabel} · {width * exportScale} × {height * exportScale} px{pagesToExport.length > 1 && ['png', 'jpeg', 'webp'].includes(format) ? ' · ZIP numerado' : ''}</p>
+        <button className="primary" disabled={exporting || !pagesToExport.length} onClick={async () => {
           setExporting(true)
           setDialog('')
           notify('Exportando…')
           try {
-            await exportPages(project, exportScope === 'all' ? project.pages : [page], [width, height], format, exportScale)
+            await exportPages(project, pagesToExport, [width, height], format, exportScale, { quality: exportQuality / 100, layout: exportLayout, archive: exportZip })
             notify('Exportação concluída.')
           } catch (error) { notify(error.message) }
           finally { setExporting(false) }

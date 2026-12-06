@@ -35,13 +35,18 @@ test('importa imagem, usa borracha, duplica camada e restaura com desfazer', asy
     ctx.fillRect(0, 0, 128, 128)
     return canvas.toDataURL().split(',')[1]
   })
-  await page.locator('input[type=file]:not([data-library-upload])').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: Buffer.from(data, 'base64') })
+  await page.locator('[data-layer-upload]').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: Buffer.from(data, 'base64') })
   await expect(page.getByRole('button', { name: 'foto.png', exact: true })).toBeVisible()
   const pixel = () => page.locator('.sheet canvas').first().evaluate(el => el.getContext('2d').getImageData(el.width / 2, el.height / 2, 1, 1).data[3])
   await expect.poll(pixel).toBe(255)
   await page.getByRole('button', { name: 'Borracha' }).click()
   const bounds = await page.locator('.pointer').boundingBox()
   await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+  await expect.poll(pixel).toBe(0)
+  await page.getByRole('button', { name: 'Modo: ocultar', exact: true }).click()
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+  await expect.poll(pixel).toBe(255)
+  await page.getByRole('button', { name: 'Desfazer' }).click()
   await expect.poll(pixel).toBe(0)
   await page.getByRole('button', { name: 'Desfazer' }).click()
   await expect.poll(pixel).toBe(255)
@@ -80,7 +85,7 @@ test('retoca uma área com o carimbo e preserva os pixels da amostra', async ({ 
     ctx.fillRect(100, 0, 100, 200)
     return image.toDataURL().split(',')[1]
   })
-  await page.locator('input[type=file]:not([data-library-upload])').setInputFiles({ name: 'amostra.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+  await page.locator('[data-layer-upload]').setInputFiles({ name: 'amostra.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
   await page.getByRole('button', { name: 'Remover objeto' }).click()
   const bounds = await page.locator('.pointer').boundingBox()
   const sourceX = bounds.x + bounds.width * 440 / 1080
@@ -178,7 +183,7 @@ test('preserva a imagem importada dentro do limite e informa a resolução', asy
   await expect(page.getByText('3400 × 1400 px')).toBeVisible()
   await page.getByText('Salvo no dispositivo').waitFor()
   const saved = await page.evaluate(() => new Promise((resolve, reject) => {
-    const request = indexedDB.open('wonderland-creator', 2)
+    const request = indexedDB.open('wonderland-creator')
     request.onerror = () => reject(request.error)
     request.onsuccess = () => {
       const store = request.result.transaction('projects').objectStore('projects')
@@ -244,4 +249,120 @@ test.describe('fluxo mobile com toque', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
     await expect(page.getByRole('button', { name: 'Exportar', exact: true })).toBeInViewport()
   })
+})
+
+async function solidPng(page, name, color) {
+  const data = await page.evaluate(color => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 64
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = color
+    ctx.fillRect(0, 0, 64, 64)
+    return canvas.toDataURL().split(',')[1]
+  }, color)
+  return { name, mimeType: 'image/png', buffer: Buffer.from(data, 'base64') }
+}
+
+test('monta um carrossel em lote e exporta as páginas escolhidas em ordem', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Carrossel com fotos', exact: true }).waitFor()
+  await page.locator('[data-carousel-upload]').setInputFiles([
+    await solidPng(page, '01-capa.png', '#ff0000'),
+    await solidPng(page, '02-espaco.png', '#00ff00'),
+    await solidPng(page, '03-final.png', '#0000ff'),
+  ])
+  await expect(page.getByRole('button', { name: 'Página 3: 03-final' })).toBeVisible()
+  const openExport = () => page.getByRole('button', { name: 'Exportar', exact: true }).click()
+  const download = async () => {
+    const pending = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Baixar' }).click()
+    return readFile(await (await pending).path())
+  }
+  await openExport()
+  await page.getByLabel('Páginas', { exact: true }).selectOption('custom')
+  await page.getByLabel('3. 03-final').check()
+  await page.getByLabel('1. 01-capa').check()
+  await page.getByRole('combobox', { name: 'Resolução', exact: true }).selectOption('0.5')
+  expect(Object.keys(unzipSync(await download()))).toEqual(['carrossel-de-fotos-01.png', 'carrossel-de-fotos-03.png'])
+  await openExport()
+  await page.getByLabel('Arquivo', { exact: true }).selectOption('pdf')
+  const { PDFDocument } = await import('pdf-lib')
+  const doc = await PDFDocument.load(await download())
+  expect(doc.getPageCount()).toBe(2)
+  await openExport()
+  await page.getByLabel('Arquivo', { exact: true }).selectOption('strip')
+  await page.getByRole('combobox', { name: 'Direção' }).selectOption('horizontal')
+  const png = await download()
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1080, 675])
+})
+
+test('captura cor na prancheta e guarda logos para outros projetos após recarregar', async ({ page }) => {
+  await page.goto('/#editor')
+  await page.getByRole('button', { name: 'Nova página' }).click()
+  await page.getByLabel('Cor de fundo', { exact: true }).fill('#174bce')
+  await page.getByRole('button', { name: 'Favoritos do estúdio' }).click()
+  await page.getByLabel('Nome do favorito').fill('Logo de teste')
+  const upload = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Importar logo' }).click()
+  await (await upload).setFiles(await solidPng(page, 'logo.png', '#f093bc'))
+  await expect(page.getByRole('button', { name: 'Logo de teste', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Cores', exact: true }).click()
+  await page.getByRole('button', { name: 'Capturar cor da prancheta' }).click()
+  await page.locator('.pointer').click()
+  await expect(page.getByRole('button', { name: '#174BCE', exact: true })).toBeVisible()
+  await page.reload()
+  await page.getByRole('button', { name: 'Projetos', exact: true }).click()
+  await page.getByRole('button', { name: 'Criar projeto' }).click()
+  await page.getByRole('button', { name: 'Favoritos do estúdio' }).click()
+  await page.getByRole('button', { name: 'Cores', exact: true }).click()
+  await page.getByRole('button', { name: '#174BCE', exact: true }).click()
+  await page.getByRole('button', { name: 'Logos', exact: true }).click()
+  await page.getByRole('button', { name: 'Logo de teste', exact: true }).click()
+  await page.getByRole('button', { name: 'Camadas', exact: true }).click()
+  await expect(page.getByLabel('Cor de fundo', { exact: true })).toHaveValue('#174bce')
+  await expect(page.getByRole('button', { name: 'logo.png', exact: true })).toBeVisible()
+})
+
+test('troca foto pela seleção, mantém a moldura e aplica efeito na prancheta', async ({ page }) => {
+  await page.goto('/#editor')
+  await page.getByRole('button', { name: 'Nova página' }).click()
+  await page.locator('[data-layer-upload]').setInputFiles(await solidPng(page, 'verde.png', '#00ff00'))
+  await expect(page.getByRole('button', { name: 'Trocar foto', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Ajustes da foto', exact: true }).click()
+  await page.getByLabel('Formato da moldura').selectOption('oval')
+  const bounds = await page.locator('.selection').boundingBox()
+  await page.locator('[data-replace-upload]').setInputFiles(await solidPng(page, 'rosa.png', '#ff0066'))
+  const pixel = () => page.locator('.sheet canvas').first().evaluate(el => [...el.getContext('2d').getImageData(el.width / 2, el.height / 2, 1, 1).data])
+  await expect.poll(pixel).toEqual([255, 0, 102, 255])
+  expect(await page.locator('.selection').boundingBox()).toEqual(bounds)
+  await expect(page.getByLabel('Formato da moldura')).toHaveValue('oval')
+  await page.getByRole('button', { name: 'P&B', exact: true }).click()
+  await expect.poll(async () => { const [r, g, b] = await pixel(); return r === g && g === b }).toBe(true)
+})
+
+test('guarda formas agrupadas, reutiliza e redimensiona uma camada', async ({ page }) => {
+  await page.goto('/#editor')
+  await page.getByRole('button', { name: 'Nova página' }).click()
+  await page.getByRole('button', { name: 'Forma', exact: true }).click()
+  await page.getByRole('button', { name: 'Círculo', exact: true }).click()
+  const handle = await page.getByRole('button', { name: 'Redimensionar canto inferior direito' }).boundingBox()
+  const before = await page.getByLabel('Largura', { exact: true }).inputValue()
+  expect(await page.evaluate(({ x, y, width, height }) => document.elementFromPoint(x + width / 2, y + height / 2)?.className, handle)).toContain('handle-se')
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(handle.x + 55, handle.y + 55, { steps: 5 })
+  await page.mouse.up()
+  await expect.poll(async () => Number(await page.getByLabel('Largura', { exact: true }).inputValue())).toBeGreaterThan(Number(before))
+  await page.getByRole('button', { name: 'Forma', exact: true }).click()
+  await page.getByRole('button', { name: 'Quadrado', exact: true }).click()
+  await page.getByRole('button', { name: 'Camadas', exact: true }).click()
+  await page.getByLabel('Incluir na seleção: Círculo').check()
+  await page.getByRole('button', { name: 'Agrupar', exact: true }).click()
+  await page.getByRole('button', { name: 'Favoritos do estúdio' }).click()
+  await page.getByRole('button', { name: 'Elementos e páginas', exact: true }).click()
+  await page.getByLabel('Nome do favorito').fill('Minha composição')
+  await page.getByRole('button', { name: 'Guardar seleção', exact: true }).click()
+  await page.getByRole('button', { name: 'Nova página' }).click()
+  await page.getByRole('button', { name: 'Minha composição', exact: true }).click()
+  await expect(page.locator('.selection')).toHaveCount(2)
 })

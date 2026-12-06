@@ -6,7 +6,7 @@ const formatIcons = { retrato: RectangleVertical, quadrado: Square, story: Smart
 const formatActions = { retrato: 'Post para feed', quadrado: 'Arte quadrada', story: 'Story vertical', paisagem: 'Capa horizontal' }
 const dateFormat = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' })
 
-export function StudioHome({ templates, recent, onBlank, onTemplate, onRecent, onImport, Artboard }) {
+export function StudioHome({ templates, recent, onBlank, onTemplate, onRecent, onImport, onCarousel, Artboard }) {
   return <main className="creator-home">
     <section className="creator-hero" aria-labelledby="studio-title">
       <div>
@@ -15,6 +15,7 @@ export function StudioHome({ templates, recent, onBlank, onTemplate, onRecent, o
         <div className="hero-actions">
           <button className="primary" onClick={() => onBlank('retrato')}><Plus size={18}/> Criar projeto</button>
           <button className="quiet" onClick={onImport}><ImagePlus size={17}/> Importar foto</button>
+          <button className="quiet" onClick={onCarousel}>Carrossel com fotos</button>
         </div>
       </div>
     </section>

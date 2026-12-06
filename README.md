@@ -21,20 +21,23 @@ Use PowerShell no Windows com `$env:ONNXRUNTIME_NODE_INSTALL = "skip"` antes de 
 - No celular, use a barra de ferramentas à esquerda. Camadas, Biblioteca e Ajustes abrem em um painel lateral. Arraste a barra acima das miniaturas para redimensionar a área de páginas. O ícone de início volta à galeria, e os projetos recentes ficam no mesmo navegador.
 
 - Em **Projetos**, crie um arquivo em retrato, quadrado, story ou paisagem, ou reabra um projeto deste navegador.
-- Importe fotos por arquivo ou arraste para a prancheta. Arraste a camada para posicionar e abra **Ajustes** para cortes centrais, filtros, cor, tamanho, rotação e opacidade.
-- Em **Camadas**, duplique, remova, oculte, bloqueie e altere a ordem. Use Ctrl/Cmd+Z para desfazer e Ctrl/Cmd+Shift+Z para refazer.
-- Selecione uma foto visível e desbloqueada para usar **Tirar fundo**, **Borracha** ou **Remover objeto**. O botão Tirar fundo carrega o modelo ORMBG na primeira execução. A borracha remove pixels. Para remover objetos manualmente, toque primeiro em uma área que sirva de amostra e pinte sobre o objeto com o carimbo. Em Ajustes, **Restaurar pixels originais** recupera a foto importada.
-- A faixa de páginas permite criar, duplicar, excluir e reordenar até 20 páginas. Exporte uma página em PNG, JPG ou WebP, ou todas em um ZIP numerado. Ative o fundo transparente e use PNG ou WebP para preservar o canal alfa.
+- **Carrossel com fotos** importa várias imagens de uma vez, com uma página por foto, até 20 páginas. Reordene, duplique e exclua pela faixa de páginas.
+- Toque na foto para trocar o arquivo ou escolher da biblioteca, alterar o fundo, inserir formas, ver efeitos e editar a imagem. A troca mantém posição, tamanho, rotação e moldura. A galeria oferece formas como quadrado, círculo, estrela e triângulo, oito efeitos de foto e quatro efeitos de fundo sobre cores, degradês ou fotos.
+- Arraste os cantos da seleção para redimensionar e a alça circular para girar. Durante o movimento, as guias ajudam a alinhar camadas e a prancheta. Use as caixas em **Camadas** ou Shift+clique para selecionar várias camadas, agrupar, alinhar, mover ou duplicar.
+- Em **Ajustes**, edite brilho, contraste, saturação, matiz, sépia, desfoque, opacidade e recorte central ou espelhe a imagem. **Tirar fundo** e **Borracha** usam máscaras. Alterne a borracha entre ocultar e restaurar. Em **Remover objeto**, selecione a amostra e pinte com o carimbo.
+- **Conta-gotas** captura a cor da composição visível. **Favoritos do estúdio** guarda logos, imagens, cores, camadas e páginas completas para reaproveitar em qualquer projeto do mesmo navegador.
+- **Exportar** permite escolher a página atual, todas ou uma seleção. PNG, JPG e WebP saem individualmente ou em ZIP numerado. PDF multipágina reúne as páginas em um arquivo, e PNG contínuo une as imagens na vertical ou na horizontal. Escolha 0,5×, 1× ou 2×. JPG e WebP têm controle de qualidade.
 
 ## Arquitetura
 
-React e Vite organizam a interface. Canvas 2D usa a mesma composição para a edição, miniaturas e exportação. IndexedDB salva cada projeto no dispositivo e o histórico recente de edições fica em memória. Fotos importadas são limitadas a 30 MB e redimensionadas para até 3072 px no maior lado para reduzir a pressão de memória em celulares. Na primeira execução do recorte, o navegador carrega o runtime distribuído com o editor e baixa aproximadamente 44 MB de pesos do Hugging Face. As fotos são processadas no Web Worker do navegador.
+React e Vite organizam a interface. Canvas 2D usa a mesma composição para a edição, miniaturas e exportação. IndexedDB salva cada projeto no dispositivo e o histórico recente de edições fica em memória. Fotos importadas são limitadas a 30 MB e redimensionadas para até 4096 px no maior lado para reduzir a pressão de memória em celulares. Na primeira execução do recorte, o navegador carrega o runtime distribuído com o editor e baixa aproximadamente 44 MB de pesos do Hugging Face. As fotos são processadas no Web Worker do navegador.
 
 **Backend em standby**. Vercel Functions em Node.js é a escolha inicial para API de sincronização, compartilhamento autenticado e encaminhamento de tarefas, com cobrança vinculada ao uso conforme o plano. A rota `GET /api/health` está pronta para um futuro deploy. Edição, salvamento local e exportação independem da API. Para inpainting pesado, a opção avaliada é um worker de GPU sob demanda, como Modal, com `min_containers=0`. O carimbo desta versão é retoque manual.
 
 ## Referências
 
 - [Canva Photo Editor](https://www.canva.com/help/image-editor/)
+- [Photoshop Layers and masks](https://helpx.adobe.com/photoshop/using/masking-layers.html)
 - [Photoshop Remove Tool](https://helpx.adobe.com/uk/photoshop/using/tool-techniques/remove-tool.html)
 - [Transformers.js](https://huggingface.co/docs/transformers.js/en/index)
 - [ORMBG ONNX](https://huggingface.co/onnx-community/ormbg-ONNX)

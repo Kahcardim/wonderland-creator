@@ -55,11 +55,12 @@ export function demoProject() {
 let dbPromise
 function database() {
   dbPromise ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open('wonderland-creator', 2)
+    const request = indexedDB.open('wonderland-creator', 3)
     request.onupgradeneeded = () => {
       const db = request.result
       if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects')
-      db.createObjectStore('index', { keyPath: 'id' })
+      if (!db.objectStoreNames.contains('index')) db.createObjectStore('index', { keyPath: 'id' })
+      if (!db.objectStoreNames.contains('favorites')) db.createObjectStore('favorites', { keyPath: 'id' })
     }
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
@@ -100,6 +101,27 @@ export async function saveProject(project) {
     projects.put(project.id, 'current')
     projects.put(project, project.id)
     transaction.objectStore('index').put({ id: project.id, name: project.name, updated: Date.now() })
+    transaction.oncomplete = resolve
+    transaction.onabort = () => reject(transaction.error)
+  })
+}
+
+export async function listFavorites() {
+  const db = await database()
+  return new Promise((resolve, reject) => {
+    const request = db.transaction('favorites').objectStore('favorites').getAll()
+    request.onsuccess = () => resolve(request.result.sort((a, b) => b.created - a.created))
+    request.onerror = () => reject(request.error)
+  })
+}
+
+export async function changeFavorite(id, item) {
+  const db = await database()
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction('favorites', 'readwrite')
+    const store = transaction.objectStore('favorites')
+    if (item) store.put({ ...item, id, created: Date.now() })
+    else store.delete(id)
     transaction.oncomplete = resolve
     transaction.onabort = () => reject(transaction.error)
   })

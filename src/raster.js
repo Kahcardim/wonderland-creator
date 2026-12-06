@@ -1,3 +1,4 @@
+import { drawBackgroundEffect, photoFilter } from './effects'
 import { zip } from 'fflate'
 import { fontRequests, fontSpec, loadFonts } from './typography'
 
@@ -32,7 +33,9 @@ export function sourceRect(layer, image) {
   const scale = Math.max(layer.w / availableW, layer.h / availableH)
   const w = layer.w / scale
   const h = layer.h / scale
-  return { x: (image.width - w) / 2, y: (image.height - h) / 2, w, h }
+  const x = image.width * insetX + Math.max(0, availableW - w) * ((layer.focusX ?? 50) / 100)
+  const y = image.height * insetY + Math.max(0, availableH - h) * ((layer.focusY ?? 50) / 100)
+  return { x, y, w, h }
 }
 
 export function localPoint(layer, point) {
@@ -54,17 +57,53 @@ function framePath(ctx, frame, w, h, inset = 0) {
   else if (frame === 'arch') {
     const radius = Math.min(w / 2, h / 2)
     ctx.roundRect(x, y, w, h, [radius, radius, 0, 0])
-  } else if (frame === 'diamond' || frame === 'hexagon') {
-    const points = frame === 'diamond'
-      ? [[.5, 0], [1, .5], [.5, 1], [0, .5]]
-      : [[.25, 0], [.75, 0], [1, .5], [.75, 1], [.25, 1], [0, .5]]
+  } else if (['diamond', 'hexagon', 'triangle', 'star'].includes(frame)) {
+    const polygons = {
+      diamond: [[.5, 0], [1, .5], [.5, 1], [0, .5]],
+      hexagon: [[.25, 0], [.75, 0], [1, .5], [.75, 1], [.25, 1], [0, .5]],
+      triangle: [[.5, 0], [1, 1], [0, 1]],
+      star: Array.from({ length: 10 }, (_, index) => {
+        const angle = index * Math.PI / 5 - Math.PI / 2
+        const radius = index % 2 ? .22 : .5
+        return [.5 + Math.cos(angle) * radius, .5 + Math.sin(angle) * radius]
+      }),
+    }
+    const points = polygons[frame]
     points.forEach(([px, py], index) => ctx[index ? 'lineTo' : 'moveTo'](x + w * px, y + h * py))
     ctx.closePath()
   } else ctx.rect(x, y, w, h)
 }
 
 export function pageSources(page) {
-  return [...new Set([page.backgroundImage, ...page.layers.filter(layer => !layer.hidden).map(layer => layer.src)].filter(Boolean))]
+  return [...new Set([page.backgroundImage, ...page.layers.filter(layer => !layer.hidden).flatMap(layer => [layer.src, layer.maskBase])].filter(Boolean))]
+}
+
+function maskedPhoto(layer, image, base, source, scale) {
+  const maxScale = Math.min(1, 4096 / Math.max(layer.w, layer.h))
+  const ratio = Math.min(Math.max(scale, .01), maxScale)
+  const result = canvasOf(layer.w * ratio, layer.h * ratio)
+  const mask = canvasOf(result.width, result.height)
+  const ctx = result.getContext('2d')
+  const brush = mask.getContext('2d')
+  ctx.drawImage(image, source.x, source.y, source.w, source.h, 0, 0, result.width, result.height)
+  if (base) {
+    const x = base.width / image.width
+    const y = base.height / image.height
+    brush.drawImage(base, source.x * x, source.y * y, source.w * x, source.h * y, 0, 0, result.width, result.height)
+  } else {
+    brush.fillStyle = '#ffffff'
+    brush.fillRect(0, 0, result.width, result.height)
+  }
+  const sx = result.width / source.w
+  const sy = result.height / source.h
+  brush.setTransform(sx, 0, 0, sy, -source.x * sx, -source.y * sy)
+  for (const stroke of layer.maskStrokes || []) {
+    brush.globalCompositeOperation = stroke.reveal ? 'source-over' : 'destination-out'
+    drawStroke(brush, stroke.points, stroke.size)
+  }
+  ctx.globalCompositeOperation = 'destination-in'
+  ctx.drawImage(mask, 0, 0)
+  return result
 }
 
 export function drawPage(canvas, page, w, h, images) {
@@ -87,6 +126,7 @@ export function drawPage(canvas, page, w, h, images) {
     const source = sourceRect({ w, h }, background)
     ctx.drawImage(background, source.x, source.y, source.w, source.h, 0, 0, w, h)
   }
+  drawBackgroundEffect(ctx, page.backgroundEffect, w, h)
   for (const layer of page.layers) {
     if (layer.hidden) continue
     ctx.save()
@@ -108,8 +148,13 @@ export function drawPage(canvas, page, w, h, images) {
       }
       const image = images.get(layer.src)
       const source = sourceRect(layer, image)
-      ctx.filter = `brightness(${layer.brightness ?? 100}%) contrast(${layer.contrast ?? 100}%) saturate(${layer.saturation ?? 100}%)`
-      ctx.drawImage(image, source.x, source.y, source.w, source.h, 0, 0, layer.w, layer.h)
+      ctx.filter = photoFilter(layer, canvas.width / w)
+      ctx.translate(layer.flipX ? layer.w : 0, layer.flipY ? layer.h : 0)
+      ctx.scale(layer.flipX ? -1 : 1, layer.flipY ? -1 : 1)
+      if (layer.maskBase || layer.maskStrokes?.length) {
+        const photo = maskedPhoto(layer, image, images.get(layer.maskBase), source, canvas.width / w)
+        ctx.drawImage(photo, 0, 0, layer.w, layer.h)
+      } else ctx.drawImage(image, source.x, source.y, source.w, source.h, 0, 0, layer.w, layer.h)
       ctx.restore()
     }
     if (layer.frame && layer.strokeWidth) {
@@ -127,7 +172,10 @@ export function drawPage(canvas, page, w, h, images) {
       ctx.fillStyle = shade
       ctx.fillRect(0, 0, layer.w, layer.h)
     }
-    if (layer.kind === 'shape') ctx.fillRect(0, 0, layer.w, layer.h)
+    if (layer.kind === 'shape') {
+      framePath(ctx, layer.shape, layer.w, layer.h)
+      ctx.fill()
+    }
     if (layer.kind === 'text') {
       ctx.font = fontSpec(layer) + (layer.fontFamily && layer.fontFamily !== 'space' ? ', serif' : ', sans-serif')
       ctx.textBaseline = 'top'
@@ -178,12 +226,7 @@ export async function importPhoto(file) {
   }
 }
 
-export function applyBrush(image, points, size, offset) {
-  const canvas = canvasOf(image.width, image.height)
-  const ctx = canvas.getContext('2d')
-  ctx.drawImage(image, 0, 0)
-  const mask = canvasOf(image.width, image.height)
-  const brush = mask.getContext('2d')
+function drawStroke(brush, points, size) {
   brush.lineWidth = size
   brush.lineCap = 'round'
   brush.lineJoin = 'round'
@@ -192,6 +235,15 @@ export function applyBrush(image, points, size, offset) {
   for (const point of points.slice(1)) brush.lineTo(point.x, point.y)
   if (points.length === 1) brush.lineTo(points[0].x + .01, points[0].y)
   brush.stroke()
+}
+
+export function applyBrush(image, points, size, offset) {
+  const canvas = canvasOf(image.width, image.height)
+  const ctx = canvas.getContext('2d')
+  ctx.drawImage(image, 0, 0)
+  const mask = canvasOf(image.width, image.height)
+  const brush = mask.getContext('2d')
+  drawStroke(brush, points, size)
   if (offset) {
     // Restrict replacement to pixels for which the source has coverage.
     brush.globalCompositeOperation = 'source-in'
@@ -213,29 +265,57 @@ function saveBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1500)
 }
 
-export async function exportPages(project, pages, dimensions, format, scale = 1) {
+export async function exportPages(project, pages, dimensions, format, scale = 1, { quality = .94, layout = 'vertical', archive = false } = {}) {
   const [w, h] = dimensions
   const filename = project.name.normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'wonderland'
   const files = {}
-  for (const page of pages) {
+  const pdf = format === 'pdf' ? await (await import('pdf-lib')).PDFDocument.create() : null
+  const stitch = format === 'strip'
+  const horizontal = layout === 'horizontal'
+  const pageW = Math.round(w * scale)
+  const pageH = Math.round(h * scale)
+  const fullW = pageW * (horizontal ? pages.length : 1)
+  const fullH = pageH * (horizontal ? 1 : pages.length)
+  if (stitch && (Math.max(fullW, fullH) > 16384 || fullW * fullH > 24e6)) {
+    throw new Error('O PNG contínuo ultrapassa o limite. Reduza a resolução ou selecione menos páginas.')
+  }
+  const strip = stitch ? canvasOf(fullW, fullH) : null
+  const mime = pdf || stitch ? 'image/png' : 'image/' + format
+  for (const [position, page] of pages.entries()) {
     const [images] = await Promise.all([preload(page), loadFonts(fontRequests(page))])
     if (pageSources(page).some(source => !images.has(source))) throw new Error('Alguma imagem não pôde ser carregada para exportar.')
     const canvas = canvasOf(w * scale, h * scale)
     drawPage(canvas, page, w, h, images)
-    if (format === 'jpeg' && !page.background) {
+    if (format === 'jpeg') {
       const ctx = canvas.getContext('2d')
       ctx.setTransform(1, 0, 0, 1, 0, 0)
       ctx.globalCompositeOperation = 'destination-over'
       ctx.fillStyle = '#ffffff'
       ctx.fillRect(0, 0, canvas.width, canvas.height)
     }
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/' + format, .94))
-    if (!blob || blob.type !== 'image/' + format) throw new Error('Este navegador não oferece o formato escolhido.')
+    if (strip) {
+      strip.getContext('2d').drawImage(canvas, horizontal ? pageW * position : 0, horizontal ? 0 : pageH * position)
+      continue
+    }
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, mime, quality))
+    if (!blob || blob.type !== mime) throw new Error('Este navegador não oferece o formato escolhido.')
+    if (pdf) {
+      const picture = await pdf.embedPng(await blob.arrayBuffer())
+      const sheet = pdf.addPage([pageW * .75, pageH * .75])
+      sheet.drawImage(picture, { x: 0, y: 0, width: sheet.getWidth(), height: sheet.getHeight() })
+      continue
+    }
     const index = project.pages.indexOf(page) + 1
     const name = `${filename}-${String(index).padStart(2, '0')}.${format === 'jpeg' ? 'jpg' : format}`
-    if (pages.length === 1) return saveBlob(blob, name)
+    if (pages.length === 1 && !archive) return saveBlob(blob, name)
     files[name] = new Uint8Array(await blob.arrayBuffer())
   }
-  const archive = await new Promise((resolve, reject) => zip(files, { level: 0 }, (error, result) => error ? reject(error) : resolve(result)))
-  saveBlob(new Blob([archive], { type: 'application/zip' }), filename + '.zip')
+  if (pdf) return saveBlob(new Blob([await pdf.save()], { type: 'application/pdf' }), filename + '.pdf')
+  if (strip) {
+    const blob = await new Promise(resolve => strip.toBlob(resolve, mime))
+    if (!blob) throw new Error('Não foi possível criar o PNG contínuo.')
+    return saveBlob(blob, filename + '-continuo.png')
+  }
+  const zipped = await new Promise((resolve, reject) => zip(files, { level: 0 }, (error, result) => error ? reject(error) : resolve(result)))
+  saveBlob(new Blob([zipped], { type: 'application/zip' }), filename + '.zip')
 }

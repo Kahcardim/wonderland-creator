@@ -251,3 +251,46 @@ dialog[open]{display:grid;gap:13px}
   .editor-topbar .top-actions .primary svg{display:none}
   .zoom .icon-button{width:25px}
 }
+
+.rail{min-height:0;overflow:auto}
+.photo-toolbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;gap:6px}
+.photo-toolbar .quiet{flex:none;white-space:nowrap}
+.design-library h2{margin:8px 0 2px;font-size:13px;color:#efdefa}
+.effects-grid img,.favorite-item img{width:100%;aspect-ratio:1.6;object-fit:cover;border-radius:5px;background:#211b31}
+.object-sample{display:block;width:35px;height:35px;max-width:100%;background:#f2a4d3;margin:4px auto}
+.object-rectangle{width:49px;height:27px}
+.object-oval{border-radius:50%}
+.object-rounded{border-radius:9px}
+.object-triangle{clip-path:polygon(50% 0,100% 100%,0 100%)}
+.object-diamond{clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
+.object-hexagon{clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}
+.object-star{clip-path:polygon(50% 0,63% 32%,98% 36%,72% 59%,80% 96%,50% 78%,20% 96%,28% 59%,2% 36%,37% 32%)}
+.effect-{background:#836ab0}
+.effect-vignette{background:radial-gradient(ellipse,#ab8ecf,#211931)}
+.effect-grid{background:#705a9b linear-gradient(#fffa 1px,transparent 1px) 0 0/10px 10px;background-image:linear-gradient(#fff5 1px,transparent 1px),linear-gradient(90deg,#fff5 1px,transparent 1px)}
+.effect-dots{background:#705a9b radial-gradient(#fff9 1px,transparent 2px) 0 0/8px 8px}
+.effect-glow{background:radial-gradient(at 24% 20%,#f0b7ef,#6855ab 75%)}
+.favorites{display:grid;gap:10px}
+.favorite-actions,.multi-actions{display:flex;flex-wrap:wrap;gap:5px}
+.favorite-actions button,.multi-actions button{font-size:11px;min-height:31px}
+.favorite-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px}
+.favorite-item{min-width:0;gap:7px;justify-content:flex-start;text-align:left}
+.favorite-item span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.favorite-item img,.color-chip{width:34px;height:29px;flex:none;border:1px solid var(--line);border-radius:5px}
+.layer-check{flex:none;margin:0 4px 0 0;accent-color:#efa6d3}
+.export-checklist{max-height:148px;overflow:auto;border:1px solid var(--line);border-radius:8px;display:grid;gap:6px;padding:8px 10px}
+.export-checklist label{display:flex;gap:7px;align-items:center;font-size:13px}
+dialog{max-height:calc(100dvh - 24px);overflow:auto}
+.sheet .pointer.eyedropper{cursor:crosshair}
+.selection,.snap-guide{z-index:1}
+.transform-handle{position:absolute;width:27px;height:27px;border:0;background:none;pointer-events:auto;touch-action:none;transform:translate(-50%,-50%);padding:0;display:grid;place-items:center}
+.transform-handle::after{content:'';width:8px;height:8px;background:#fff1fb;border:1px solid #613978;border-radius:2px;box-shadow:0 0 0 1px #110923aa}
+.handle-nw{left:0;top:0;cursor:nwse-resize}
+.handle-ne{left:100%;top:0;cursor:nesw-resize}
+.handle-sw{left:0;top:100%;cursor:nesw-resize}
+.handle-se{left:100%;top:100%;cursor:nwse-resize}
+.handle-rotate{top:0;left:50%;cursor:grab}
+.handle-rotate::after{border-radius:100%;width:10px;height:10px;background:#b6c8ff}
+.snap-guide{position:absolute;pointer-events:none;background:#9ddcff}
+.snap-guide.vertical{width:1px;inset-block:0}
+.snap-guide.horizontal{height:1px;inset-inline:0}
