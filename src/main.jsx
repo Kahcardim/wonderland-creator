@@ -1,16 +1,16 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Brush, ChevronDown, Copy, Download, Eraser,
+  ArrowDown, BarChart3, BriefcaseBusiness, ArrowLeft, ArrowRight, ArrowUp, Brush, ChevronDown, Copy, Download, Eraser,
   Eye, EyeOff, ImagePlus, Layers3, Library, Lock, Maximize, Minus, MousePointer2, Plus, Redo2,
   Palette, RotateCcw, ScanLine, SlidersHorizontal, Sparkles, Square, Stamp, Trash2, Type, Undo2,
-  Pipette, Star, Unlock, X,
+  Pipette, Star, Unlock, Wrench, X,
 } from 'lucide-react'
 import '@fontsource-variable/inter'
 import { fontOf, fontRequests, fonts, loadFonts } from './typography'
 import butlerLicense from './assets/fonts/Butler-EULA.pdf?url'
 import { adjustments, blankProject, demoProject, formats, changeFavorite, listFavorites, listProjects, loadProject, newLayer, newPage, saveProject, uid } from './project'
-import { applyBrush, containsFramePoint, drawPage, exportPages, imageOf, importPhoto, localPoint, pageSources, preload, sourceRect } from './raster'
+import { applyBrush, applyRetouch, containsFramePoint, drawPage, exportPages, imageOf, importPhoto, localPoint, pageSources, preload, sourceRect } from './raster'
 import { designPage, fitPages, frames, homeModels, templateProject } from './design'
 import aliceAvatar from './assets/alice-avatar.webp'
 import hazeAvatar from './assets/turtle-avatar.webp'
@@ -18,6 +18,11 @@ import { applyTemplatePalette } from './templateCatalog'
 import { transformedLayer } from './geometry'
 import { photoEffects, photoFilter } from './effects'
 import { DesignLibrary } from './DesignLibrary'
+import { ToolPanel, LayerActions } from './ToolPanel'
+import { drawingModes, brushModes, drawMark, strokeBox } from './drawing'
+import { makeWallpaper } from './StockPanel'
+import { textLooks } from './textLooks'
+import { houseAssets, houseColors } from './brandKit'
 import { StudioHome } from './StudioHome'
 import './style.css'
 
@@ -28,6 +33,8 @@ const tools = [
   ['shape', Square, 'Forma'],
   ['eyedropper', Pipette, 'Conta-gotas'],
   ['favorites', Star, 'Favoritos do estúdio'],
+  ['brand', BriefcaseBusiness, 'Minha marca'],
+  ['tools', Wrench, 'Mais ferramentas'],
   ['cutout', Sparkles, 'Tirar fundo'],
   ['erase', Eraser, 'Borracha'],
   ['clone', Stamp, 'Remover objeto'],
@@ -36,7 +43,7 @@ const imageTypes = 'image/jpeg,image/png,image/webp,image/avif,image/gif,image/b
 const readScreen = () => location.hash === '#editor' ? 'editor' : 'home'
 const isNarrow = () => window.matchMedia('(max-width:740px)').matches
 const clampDock = size => Math.min(174, Math.max(84, size))
-const kindIcons = { image: ImagePlus, text: Type, gradient: ScanLine, shape: Square, frame: ScanLine }
+const kindIcons = { image: ImagePlus, text: Type, gradient: ScanLine, shape: Square, frame: ScanLine, vector: Sparkles, stroke: Brush, chart: BarChart3 }
 
 function IconButton({ icon: Icon, label, className = '', ...props }) {
   return <button type="button" aria-label={label} title={label} className={'icon-button ' + className} {...props}><Icon size={16}/></button>
@@ -146,6 +153,9 @@ function App() {
   const [exportZip, setExportZip] = useState(false)
   const [pageId, setPageId] = useState(project.pages[0].id)
   const [selectedId, setSelectedId] = useState(null)
+  const [selectionOnly, setSelectionOnly] = useState(false)
+  const [penColor, setPenColor] = useState('#ed8fda')
+  const [retouchStrength, setRetouchStrength] = useState(65)
   const [extraIds, setExtraIds] = useState([])
   const [groupDraft, setGroupDraft] = useState(null)
   const [guides, setGuides] = useState({})
@@ -189,7 +199,7 @@ function App() {
   const imageSelected = !!selected?.src && !selected.locked && !selected.hidden
   const frameSelected = selected?.kind === 'frame' && !selected.locked && !selected.hidden
   const selectedGroups = new Set(page.layers.filter(layer => layer.groupId && (layer.id === selectedId || extraIds.includes(layer.id))).map(layer => layer.groupId))
-  const selectionLayers = page.layers.filter(layer => layer.id === selectedId || extraIds.includes(layer.id) || selectedGroups.has(layer.groupId))
+  const selectionLayers = selectionOnly ? selected ? [selected] : [] : page.layers.filter(layer => layer.id === selectedId || extraIds.includes(layer.id) || selectedGroups.has(layer.groupId))
   const visiblePage = draft || groupDraft ? { ...page, layers: page.layers.map(layer => {
     const changes = groupDraft?.[layer.id] || (layer.id === selectedId ? draft : null)
     return changes ? { ...layer, ...changes } : layer
@@ -376,6 +386,7 @@ function App() {
   function switchTo(id) {
     setPageId(id)
     setSelectedId(null)
+    setSelectionOnly(false)
     setExtraIds([])
     setGroupDraft(null)
     setTool('select')
@@ -385,6 +396,7 @@ function App() {
   }
 
   function selectLayer(id) {
+    setSelectionOnly(false)
     setExtraIds([])
     setSelectedId(id)
     setSample(null)
@@ -402,8 +414,8 @@ function App() {
   function moveItem(list, id, step) {
     const items = [...list]
     const from = items.findIndex(item => item.id === id)
-    const to = from + step
-    if (from < 0 || to < 0 || to >= items.length) return list
+    const to = Math.min(items.length - 1, Math.max(0, from + step))
+    if (from < 0 || to === from) return list
     const [item] = items.splice(from, 1)
     items.splice(to, 0, item)
     return items
@@ -430,6 +442,7 @@ function App() {
   }
 
   function toggleLayerSelection(layer) {
+    setSelectionOnly(false)
     if (layer.locked || layer.hidden) return
     if (!selected) return selectLayer(layer.id)
     const group = layer.groupId ? page.layers.filter(item => item.groupId === layer.groupId) : [layer]
@@ -441,6 +454,7 @@ function App() {
   }
 
   function groupSelection() {
+    setSelectionOnly(false)
     const ids = selectionLayers.filter(layer => !layer.locked && !layer.hidden).map(layer => layer.id)
     if (ids.length < 2) return
     const groupId = uid()
@@ -532,11 +546,16 @@ function App() {
     } else insertLayer(photoLayer(asset))
   }
 
-  function insertTemplate(template) {
+  function insertTemplate(template, branded = false) {
     const model = templateProject(template)
-    const templatePages = ['venue', 'offer'].includes(template)
+    let templatePages = ['venue', 'offer'].includes(template)
       ? [designPage(template, width, height)]
       : fitPages(model.pages, ...formats[model.format].slice(0, 2), width, height)
+    if (branded) {
+      const photo = houseAssets.find(asset => asset.id === (template==='story' ? 'casa-goes-piscina-noturna' : 'casa-goes-piscina-churrasqueira'))
+      templatePages = templatePages.map(item=>({...item,layers:item.layers.map(layer=>layer.kind==='frame'&&!layer.src
+        ? {...layer,src:photo.src,original:photo.src} : layer)}))
+    }
     if (project.pages.length + templatePages.length > 20) return notify('O modelo completo ultrapassa o limite de 20 páginas.')
     commit(current => ({ ...current, pages: [...current.pages.slice(0, index + 1), ...templatePages, ...current.pages.slice(index + 1)] }))
     switchTo(templatePages[0].id)
@@ -666,13 +685,14 @@ function App() {
   function replaceMedia(asset, target = { pageId: page.id, id: selectedId, projectId: project.id }) {
     if (model.current.id !== target.projectId) return
     const layer = model.current.pages.find(item => item.id === target.pageId)?.layers.find(item => item.id === target.id)
-    if (!layer || layer.locked || !['image', 'frame'].includes(layer.kind)) return
+    if (!layer || layer.locked || !['image', 'frame', 'shape'].includes(layer.kind)) return
     commit(current => ({
       ...current,
       media: (current.media || []).some(item => item.id === asset.id) ? current.media : [...(current.media || []), asset],
       pages: current.pages.map(item => item.id !== target.pageId ? item : {
         ...item, layers: item.layers.map(entry => entry.id !== target.id ? entry : {
-          ...entry, name: entry.templateSlot || (entry.kind === 'frame' ? entry.name : asset.name), src: asset.src, original: asset.src, cropX: 0, cropY: 0, focusX: 50, focusY: 50, maskBase: null, maskStrokes: [],
+          ...entry, ...(entry.kind==='shape'?{ kind:'frame',frame:entry.shape==='square'?'rectangle':entry.shape||'rectangle',fill:entry.color }:{}),
+          name: entry.templateSlot || (entry.kind === 'frame' ? entry.name : asset.name), src: asset.src, original: asset.src, cropX: 0, cropY: 0, focusX: 50, focusY: 50, maskBase: null, maskStrokes: [],
         }),
       }),
     }))
@@ -738,6 +758,93 @@ function App() {
     openAdjust()
   }
 
+  function addVector(item) {
+    const side = Math.round(Math.min(width,height)*.22)
+    insertLayer(newLayer('vector',{
+      name:item.name, path:item.path, vectorFill:!!(item.filled || item.color), color:item.color || '#f3a8d8',
+      x:Math.round((width-side)/2), y:Math.round((height-side)/2), w:side, h:side,
+    }))
+  }
+
+  function addGrid(item) {
+    const w = Math.round(width*.76)
+    const h = Math.round(height*.56)
+    const x = Math.round((width-w)/2)
+    const y = Math.round((height-h)/2)
+    const groupId = uid()
+    const backdrop = item.mockup ? [newLayer('shape', {
+      name:item.name, groupId, x, y, w, h,
+      color:item.mockup === 'polaroid' ? '#fff6ec' : '#11111d', shape:item.mockup === 'phone' ? 'rounded' : 'rectangle',
+      ...(item.mockup === 'phone' ? {x:x+w*.19,y:y-h*.025,w:w*.62,h:h*1.05} : {}),
+    })] : []
+    const slots = item.cells.map(([left,top,wide,high],number)=>newLayer('frame',{
+      name:'Foto '+(number+1), templateSlot:'Foto '+(number+1), frame:item.mockup === 'phone' ? 'rounded' : 'rectangle',
+      x:x+w*left,y:y+h*top,w:w*wide,h:h*high, color:'#d5b8ed', fill:'#3b3258', strokeWidth:2,
+    }))
+    updatePage(current=>({...current,layers:[...current.layers,...backdrop,...slots]}))
+    selectLayer(slots[0].id)
+    setTool('select')
+  }
+
+  function addChart(chartKind, name) {
+    insertLayer(newLayer('chart',{
+      name:'Gráfico · '+name, chartKind, values:[30,55,42,78], color:'#c3b6ee',
+      x:Math.round(width*.19),y:Math.round(height*.24),w:Math.round(width*.62),h:Math.round(height*.44),
+    }))
+    openAdjust()
+  }
+
+  function applyHousePalette() {
+    const [background, accent,,text] = houseColors.map(([,color])=>color)
+    updatePage(current=>({...current,background,backgroundEnd:null,transparentTemplate:false,
+      layers: current.layers.map(layer=>layer.locked ? layer
+        : layer.kind==='text' ? {...layer,color:layer.typeRole==='title'?accent:text}
+        : ['vector','shape','stroke','chart'].includes(layer.kind) ? {...layer,color:accent} : layer),
+    }))
+    notify('Paleta Casa Góes aplicada.')
+  }
+
+  function addHouseText(name,text,fontFamily='space',weight=700) {
+    insertLayer(newLayer('text',{name,text,fontFamily,weight,x:Math.round(width*.08),y:Math.round(height*.18),
+      w:Math.round(width*.84),h:Math.round(height*.2),size:Math.round(Math.min(width,height)*.065),color:houseColors[3][1]}))
+    openAdjust()
+  }
+
+  async function saveBrandAsset(type,file) {
+    try {
+      const asset = { id:uid(),name:file.name,...await importPhoto(file) }
+      await changeFavorite(asset.id,{type:'brand',brandType:type,name:asset.name,asset})
+      setFavorites(await listFavorites())
+      notify('Arquivo guardado em Minha marca.')
+    } catch(error) { notify(error.message || 'Não foi possível guardar o arquivo.') }
+  }
+
+  async function useStock(item) {
+    const target = { projectId:project.id,pageId:page.id,id:selectedId }
+    try {
+      const fetchPhoto = url => fetch(url,{ credentials:'omit',signal:AbortSignal.timeout(17000) })
+      let response
+      if (item.remote) {
+        const scaled = item.thumb?.replace('/330px-','/1280px-')
+        if (scaled) response = await fetchPhoto(scaled).catch(()=>null)
+      }
+      if (!response?.ok) response = await fetchPhoto(item.src)
+      if (!response.ok) throw Error('Esta foto está indisponível na fonte. Selecione outra.')
+      const photo = await importPhoto(await response.blob())
+      if (model.current.id !== target.projectId) return
+      const asset = { id:item.id,name:item.name,...photo,source:item.source,license:item.license,creator:item.creator }
+      if (frameSelected || (selected?.kind==='shape'&&!selected.locked&&!selected.hidden)) replaceMedia(asset,target)
+      else {
+        const layer = photoLayer(asset)
+        commit(current=>({...current,media:[...(current.media || []).filter(media=>media.id!==asset.id),asset],
+          pages:current.pages.map(item=>item.id===target.pageId?{...item,layers:[...item.layers,layer]}:item)}))
+        if (page.id === target.pageId) selectLayer(layer.id)
+      }
+      if (isNarrow()) setPanelOpen(false)
+      notify('Foto do banco adicionada.')
+    } catch(error) { notify(error.name==='TimeoutError'?'O arquivo demorou para carregar. Tente outra foto.':error.message) }
+  }
+
   function cutout() {
     if (!imageSelected || busy) return
     const target = page.id
@@ -791,6 +898,16 @@ function App() {
       return
     }
     if (next === 'favorites') return openLibrary('favorites')
+    if (next === 'brand') return openLibrary('brand')
+    if (next === 'tools') { setTab('tools'); setPanelOpen(true); return }
+    if (next === 'note') {
+      insertLayer(newLayer('text', { name: 'Nota adesiva', text: 'Sua nota', size: 56, weight: 700,
+        x: Math.round(width * .27), y: Math.round(height * .26), w: Math.round(width * .46), h: Math.round(height * .29),
+        noteColor:'#ffe391', color:'#362331' }))
+      openAdjust()
+      return
+    }
+    if (drawingModes.includes(next) || brushModes.includes(next)) setPanelOpen(false)
     if (next === 'shape') return openLibrary('objects')
     if (next === 'eyedropper') return pickColor()
     setTool(next)
@@ -822,7 +939,10 @@ function App() {
       setTool('select')
       return
     }
-    if (tool !== 'select') {
+    if (drawingModes.includes(tool)) {
+      pointer.current = { points: [point], drawing: tool, pageId: page.id }
+      paintTrail(point, point)
+    } else if (tool !== 'select') {
       if (!imageSelected) return
       const local = localPoint(selected, point)
       if (local.x < 0 || local.x > selected.w || local.y < 0 || local.y > selected.h) return
@@ -835,14 +955,14 @@ function App() {
       paintTrail(point, point)
     } else {
       const layer = page.layers.findLast(candidate => {
-        if (candidate.hidden || candidate.locked) return false
+        if (candidate.hidden || (candidate.locked && !['image','frame','vector','stroke','chart'].includes(candidate.kind))) return false
         const local = localPoint(candidate, point)
         return local.x >= 0 && local.x <= candidate.w && local.y >= 0 && local.y <= candidate.h
       })
       if (event.shiftKey && layer) return toggleLayerSelection(layer)
       const isSelected = layer && selectionLayers.includes(layer)
       if (!isSelected) selectLayer(layer?.id ?? null)
-      if (!layer) return
+      if (!layer || layer.locked) return
       const layers = isSelected ? selectionLayers : layer.groupId ? page.layers.filter(item => item.groupId === layer.groupId) : [layer]
       pointer.current = { point, layer, layers: layers.filter(item => !item.locked && !item.hidden) }
     }
@@ -859,7 +979,7 @@ function App() {
   function paintTrail(from, to) {
     const ctx = overlay.current.getContext('2d')
     ctx.setTransform(overlay.current.width / width, 0, 0, overlay.current.height / height, 0, 0)
-    ctx.strokeStyle = '#f7a8e2'
+    ctx.strokeStyle = drawingModes.includes(tool) ? penColor : '#f7a8e2'
     ctx.lineWidth = brushSize
     ctx.lineJoin = ctx.lineCap = 'round'
     ctx.beginPath()
@@ -873,8 +993,17 @@ function App() {
     if (!entry) return
     const point = pointFrom(event)
     if (entry.points) {
-      paintTrail(entry.points.at(-1), point)
-      entry.points.push(point)
+      if (entry.drawing && entry.drawing !== 'pen') {
+        entry.points = [entry.points[0], point]
+        const ctx = overlay.current.getContext('2d')
+        ctx.clearRect(0,0,width,height)
+        ctx.strokeStyle = penColor
+        drawMark(ctx, entry.points, brushSize, entry.drawing === 'arrow')
+      } else {
+        if (entry.points.length < 2400) entry.points.push(point)
+        else entry.points[entry.points.length - 1] = point
+        paintTrail(entry.points.at(-2) || entry.points[0], point)
+      }
       return
     }
     if (entry.handle) {
@@ -922,6 +1051,12 @@ function App() {
     ctx.resetTransform()
     ctx.clearRect(0, 0, overlay.current.width, overlay.current.height)
     if (event.type === 'pointercancel') return
+    if (entry.drawing) {
+      const title = ({pen:'Desenho livre',line:'Linha',arrow:'Seta'})[entry.drawing]
+      insertLayer(newLayer('stroke', { ...strokeBox(entry.points,brushSize), name:title, arrow:entry.drawing==='arrow', color:penColor }), entry.pageId)
+      setTool(entry.drawing)
+      return
+    }
     if (entry.layer) {
       if (entry.patch) patchLayer(entry.patch, entry.layer.id)
       if (entry.changes) updatePage(current => ({ ...current, layers: current.layers.map(layer =>
@@ -942,6 +1077,11 @@ function App() {
         updatePage(current => ({ ...current, layers: current.layers.map(layer =>
           layer.id === selected.id && layer.src === selected.src
             ? { ...layer, maskStrokes: [...(layer.maskStrokes || []), { points, size: strokeSize, reveal: maskReveal }] } : layer) }))
+        return
+      }
+      if (['smudge','pixelate'].includes(tool)) {
+        const src = applyRetouch(image, points, strokeSize, retouchStrength, tool)
+        if (src) patchLayer({ src }, selected.id, page.id, selected.src)
         return
       }
       const origin = tool === 'clone' && sample ? mapped(sample) : null
@@ -1025,23 +1165,36 @@ function App() {
             <output>{Math.round(size / width * 100)}%</output><IconButton icon={Plus} label="Aumentar zoom" disabled={zoom >= 2.5} onClick={() => setZoom(Math.min(2.5, zoom + .25))}/>
             <IconButton icon={Maximize} label="Ajustar à tela" onClick={() => setZoom(1)}/></div>
         </div>
-        {['erase', 'clone'].includes(tool) && <div className="brushbar"><Brush size={16}/><label>Pincel <input aria-label="Tamanho do pincel" type="range" min="8" max="180" value={brushSize} onChange={event => setBrushSize(Number(event.target.value))}/></label>
+        {(brushModes.includes(tool) || drawingModes.includes(tool)) && <div className="brushbar"><Brush size={16}/><label>Pincel <input aria-label="Tamanho do pincel" type="range" min="8" max="180" value={brushSize} onChange={event => setBrushSize(Number(event.target.value))}/></label>
+          {drawingModes.includes(tool) && <label>Cor <input type="color" aria-label="Cor do desenho" value={penColor} onChange={event=>setPenColor(event.target.value)}/></label>}
+          {['smudge','pixelate'].includes(tool) && <label>Intensidade <input type="range" aria-label="Intensidade do retoque" min="15" max="100" value={retouchStrength} onChange={event=>setRetouchStrength(Number(event.target.value))}/></label>}
           {tool === 'erase' && <button className="quiet" aria-pressed={maskReveal} onClick={() => setMaskReveal(!maskReveal)}>{maskReveal ? 'Modo: restaurar' : 'Modo: ocultar'}</button>}
           {tool === 'clone' && <button className="quiet" onClick={() => setSampling(true)}>{sampling ? 'Toque na área de origem' : 'Escolher origem'}</button>}
           <IconButton icon={X} label="Sair do pincel" onClick={() => setTool('select')}/>
         </div>}
         {tool === 'eyedropper' && <div className="brushbar"><Pipette size={16}/> Toque na prancheta para capturar uma cor
           <IconButton icon={X} label="Sair do conta-gotas" onClick={() => setTool('select')}/></div>}
-        {tool === 'select' && (imageSelected || frameSelected) && <div className="brushbar photo-toolbar" aria-label="Editar foto">
-          <button className="quiet" onClick={() => chooseReplacement(selectedId)}>Trocar foto</button>
-          <button className="quiet" onClick={() => openLibrary('media')}>Escolher mídia</button>
-          <button className="quiet" onClick={() => openLibrary('backgrounds')}>Fundo</button>
-          <button className="quiet" onClick={() => openLibrary('objects')}>Objetos</button>
+        {tool === 'select' && selected && <div className="brushbar photo-toolbar" aria-label={imageSelected || frameSelected ? 'Editar foto' : 'Editar camada'}>
+          <LayerActions key={selected.id} layer={selected} position={page.layers.indexOf(selected)} total={page.layers.length} actions={{
+            lock:()=>patchLayer({locked:!selected.locked}), solo:()=>{setSelectionOnly(true);setExtraIds([]);notify('Somente esta camada selecionada.')},
+            order:step=>updatePage(current=>({...current,layers:moveItem(current.layers,selected.id,step)})),
+            flip:key=>patchLayer({[key]:!selected[key]}), rotate:step=>patchLayer({angle:((selected.angle+step+540)%360)-180}),
+            blur:()=>chooseTool('smudge'), hide:()=>patchLayer({hidden:!selected.hidden}), duplicate:duplicateLayer, delete:deleteLayer,
+          }}/>
+          {(imageSelected || frameSelected) && <>
+            <button className="quiet" onClick={() => chooseReplacement(selectedId)}>Trocar foto</button>
+            <button className="quiet" onClick={() => openLibrary('media')}>Escolher mídia</button>
+            <button className="quiet" onClick={() => openLibrary('backgrounds')}>Fundo</button>
+            <button className="quiet" onClick={() => openLibrary('objects')}>Elementos</button>
+          </>}
           {imageSelected && <>
             <button className="quiet" onClick={() => openAdjust('photo-effects')}>Efeitos</button>
             <button className="quiet" onClick={() => openAdjust('photo-adjustments')}>Ajustes da foto</button>
             <button className="quiet" onClick={() => openAdjust('photo-crop')}>Recorte</button>
           </>}
+          {['image','frame','shape'].includes(selected.kind) && !selected.locked &&
+            <button className="quiet" onClick={()=>openLibrary('stock')}>{selected.kind==='shape'?'Colocar foto na forma':'Banco de fotos'}</button>}
+          {selected.kind==='text' && !selected.locked && <button className="quiet" onClick={()=>openAdjust('text-effects')}>Efeitos de texto</button>}
         </div>}
         <div className="stage" ref={stage}>
           <div className="stage-inner">
@@ -1102,20 +1255,31 @@ function App() {
 
       <button type="button" className="panel-scrim" hidden={!panelOpen} aria-label="Fechar painel lateral" onClick={() => setPanelOpen(false)}/>
       <aside className="inspector" id="project-inspector" data-open={panelOpen} aria-label="Propriedades">
-        <div className="drawer-header"><strong>{({ layers: 'Camadas', library: 'Biblioteca', adjust: 'Ajustes' })[tab]}</strong>
+        <div className="drawer-header"><strong>{({ layers: 'Camadas', library: 'Biblioteca', adjust: 'Ajustes', tools: 'Ferramentas' })[tab]}</strong>
           <IconButton icon={X} label="Fechar propriedades" onClick={() => setPanelOpen(false)}/></div>
         <div className="tabs" aria-label="Painéis">
           <button className={tab === 'layers' ? 'active' : ''} aria-pressed={tab === 'layers'} onClick={() => setTab('layers')}><Layers3 size={16}/> Camadas</button>
           <button className={tab === 'library' ? 'active' : ''} aria-pressed={tab === 'library'} onClick={() => setTab('library')}><Library size={16}/> Biblioteca</button>
           <button className={tab === 'adjust' ? 'active' : ''} aria-pressed={tab === 'adjust'} onClick={() => setTab('adjust')}><SlidersHorizontal size={16}/> Ajustes</button>
+          <button className={tab === 'tools' ? 'active' : ''} aria-pressed={tab === 'tools'} onClick={() => setTab('tools')}><Wrench size={16}/> Ferramentas</button>
         </div>
-        {tab === 'library' ? <DesignLibrary panel={libraryPanel} setPanel={setLibraryPanel} media={project.media || []} pages={project.pages} page={page}
+        {tab === 'tools' ? <ToolPanel tool={tool} actions={{ image:imageSelected,choose:chooseTool }}/> : tab === 'library' ? <DesignLibrary panel={libraryPanel} setPanel={setLibraryPanel} media={project.media || []} pages={project.pages} page={page}
           actions={{ palette: applyPalette, replaceSlot: chooseReplacement, imageSelected, frameSelected, frame: applyLibrary(addFrame), background: applyLibrary(setBackground), template: applyLibrary(insertTemplate),
             useMedia: applyLibrary(useMedia), importMedia: () => libraryInput.current.click(), replacing: imageSelected || frameSelected,
             replaceMedia: applyLibrary(replaceMedia), backgroundColor: () => pickColor('background'), shape: addShape,
             favoriteMedia: asset => saveFavorite('photo', '', asset), currentEffect: page.backgroundEffect || '',
+            vector:applyLibrary(addVector), grid:applyLibrary(addGrid), chart:addChart, stock:useStock,
+            wallpaper:item=>{ setBackground({ backgroundImage:makeWallpaper(item,width,height).src }); if (isNarrow()) setPanelOpen(false) },
+            brandTemplate:applyLibrary(id=>insertTemplate(id,true)), housePalette:applyHousePalette, houseColor:applyColor, houseFont:(fontFamily,weight)=> {
+              if(selected?.kind==='text' && !selected.locked) { patchLayer({fontFamily,weight}); notify('Fonte aplicada.') }
+              else addHouseText('Texto da marca','Seu texto',fontFamily,weight)
+            },
+            houseCopy:addHouseText, useBrand:applyLibrary(useMedia),
+            uploadBrand:brandType=>{ favoriteUpload.current={brandType}; favoriteInput.current.click() },
+            brandItems:favorites.filter(item=>item.type==='brand'),
+            removeBrand:id=>changeFavorite(id).then(listFavorites).then(setFavorites).catch(()=>notify('Não foi possível remover do kit.')),
             backgroundEffect: effect => updatePage(item => ({ ...item, backgroundEffect: effect })),
-            favorites, favoriteActions: {
+            favorites: favorites.filter(item=>item.type!=='brand'), favoriteActions: {
               category: favoriteCategory, setCategory: setFavoriteCategory, imageSelected, hasSelection: !!selected, pageEmpty: !page.layers.length && !page.backgroundImage,
               save: saveFavorite, use: applyLibrary(useFavorite), pickColor: () => pickColor('favorite'),
               upload: (type, name) => { favoriteUpload.current = { type, name }; favoriteInput.current.click() },
@@ -1181,6 +1345,19 @@ function App() {
                 {fontOf(selected).weights.map(weight => <option key={weight} value={weight}>{weight === 400 ? 'Regular' : 'Negrito'}</option>)}
               </select></label>
               <Field label="Tamanho" {...forPosition('size', 450, 8)}/>
+              <label className="stacked">Alinhamento do texto<select value={selected.align || 'left'} onChange={event=>patchLayer({align:event.target.value})}>
+                <option value="left">Esquerda</option><option value="center">Centro</option><option value="right">Direita</option></select></label>
+              <Range label="Entrelinhas" min={65} max={185} value={Math.round((selected.lineSpacing || .97) * 100)}
+                onDraft={value=>setDraft({lineSpacing:value/100})} onCommit={value=>patchLayer({lineSpacing:value/100})}/>
+              <h2 id="text-effects">Efeitos de texto</h2>
+              <div className="design-grid text-looks">{textLooks.map(([id,label])=><button key={id} className={'quiet design-card text-look-'+id}
+                 aria-pressed={(selected.textLook || '')===id} onClick={()=>patchLayer({textLook:id})}><strong>Aa</strong>{label}</button>)}</div>
+              {selected.textLook && <><label className="color-field">Cor do efeito<input type="color" value={selected.textEffectColor||'#f6a8da'}
+                onChange={event=>patchLayer({textEffectColor:event.target.value})}/></label>
+                <Range label="Intensidade do efeito" max={100} value={selected.textEffectStrength??60}
+                  onDraft={value=>setDraft({textEffectStrength:value})} onCommit={value=>patchLayer({textEffectStrength:value})}/></>}
+              {selected.noteColor && <label className="color-field">Cor da nota<input type="color" value={selected.noteColor}
+                onChange={event=>patchLayer({noteColor:event.target.value})}/></label>}
             </>}
             {selected.kind !== 'image' && <label className="color-field">Cor<input type="color" value={selected.color}
               onChange={event => patchLayer({ color: event.target.value })}/></label>}
@@ -1188,6 +1365,12 @@ function App() {
               kind: 'frame', frame: selected.shape === 'square' ? 'rectangle' : selected.shape || 'rectangle',
               name: 'Moldura da forma', fill: selected.color, ...(selected.colorRole ? { fillRole: selected.colorRole } : {}),
             })}><ImagePlus size={15}/> Converter em moldura</button>}
+            {selected.kind==='chart' && <label className="stacked">Valores do gráfico
+              <input key={selected.values.join(';')} defaultValue={selected.values.join('; ')} onBlur={event=>{
+                const values=event.target.value.split(';').map(value=>Number(value.trim().replace(',','.'))).filter(value=>Number.isFinite(value)&&value>=0).slice(0,16)
+                if(values.length>1 && values.some(Boolean)) patchLayer({values})
+                else event.target.value=selected.values.join('; ')
+              }}/><small className="muted">Separe os valores com ponto e vírgula.</small></label>}
             <h2>Transformação</h2>
             <div className="fields"><Field label="X" {...forPosition('x', 4000, -4000)}/><Field label="Y" {...forPosition('y', 4000, -4000)}/>
               <Field label="Largura" {...forPosition('w', 6000, 1)}/><Field label="Altura" {...forPosition('h', 6000, 1)}/></div>
@@ -1251,6 +1434,7 @@ function App() {
       event.target.value = ''
       const config = favoriteUpload.current
       if (!file || !config) return
+      if (config.brandType) return saveBrandAsset(config.brandType,file)
       try { await saveFavorite(config.type, config.name, { id: uid(), name: file.name, ...await importPhoto(file) }) }
       catch (error) { notify(error.message) }
     }}/>

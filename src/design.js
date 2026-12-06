@@ -1,3 +1,4 @@
+import { additionalModels } from './modelCollection'
 import { catalogPages, categoryModels } from './templateCatalog'
 import { blankProject, demoProject, formats, newLayer, newPage } from './project'
 
@@ -52,6 +53,7 @@ export const homeModels = [
   { id: 'story', title: 'Reserve sua data', group: 'Eventos', format: 'story', keywords: 'agenda visitas espaço de festas Casa Góes' },
   { id: 'carousel', title: 'Além do Horizonte', group: 'Redes sociais', format: 'retrato', keywords: 'carrossel editorial viagem fotos' },
   ...categoryModels,
+  ...additionalModels,
 ]
 
 export function templateProject(id) {

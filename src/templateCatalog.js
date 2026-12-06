@@ -1,5 +1,6 @@
 import { formats, newLayer, newPage, uid } from './project'
 import photo from './assets/dolomitas.jpg'
+import { houseAssets } from './brandKit'
 
 export const palettes = {
   alice: { name: 'Alice', colors: ['#f6d1eb', '#17152c', '#4064af', '#fff7fc', '#dfacd8'], font: 'butler' },
@@ -101,6 +102,7 @@ export function catalogPages(model) {
   return model.layouts.map(([layout, name, title, tag, copy, detail]) => {
     const page = { ...newPage(name), templateTheme: model.theme, templateSet, ...(layout === 'logo' ? { transparentTemplate: true } : {}) }
     const unit = Math.min(width, height) / 100
+    const variant = model.variation ?? 0
     const box = (x, y, w, h) => ({
       x: Math.round(width * x / 100), y: Math.round(height * y / 100),
       w: Math.round(width * w / 100), h: Math.round(height * h / 100),
@@ -123,7 +125,7 @@ export function catalogPages(model) {
 
     if (layout === 'product') {
       block(53, 0, 47, 100, 'card')
-      frame('Foto do produto', 53, 12, 41, 70, 'arch')
+      frame('Foto do produto', 53, 10 + variant * .8, 41, 73 - variant, ['arch', 'rounded', 'rectangle', 'oval'][variant % 4])
       block(6, 78, 37, 14, 'card', 'rounded')
       label(7, 14, 43)
       headline(7, 28, 43, 29, 11)
@@ -143,34 +145,35 @@ export function catalogPages(model) {
       footer(12, 78, 75)
     } else if (layout === 'invitation') {
       block(7, 5, 86, 90, 'card', 'rounded')
-      frame('Foto da celebração', 21, 44, 58, 34, 'arch')
+      frame('Foto da celebração', 18 + variant, 44, 64 - variant * 2, 34, ['arch', 'rounded', 'oval'][variant % 3])
       label(11, 12, 78, 'center')
       headline(13, 20, 74, 21, 14, 'center')
       footer(11, 82, 78, 'center')
       type('Confirmação', detail, 12, 88, 76, 7, 3, 'accent', false, 'center')
     } else if (layout === 'mosaic') {
-      frame('Foto 1', 45, 8, 47, 50, 'rounded')
-      frame('Foto 2', 8, 50, 36, 42, 'rectangle', { angle: -3 })
+      frame('Foto 1', 45, 8, 47, 50, ['rounded','rectangle','arch'][variant % 3])
+      frame('Foto 2', 8, 50, 36, 42, 'rectangle', { angle: -3 + variant })
       frame('Foto 3', 48, 61, 44, 31, 'rounded')
       label(8, 13, 31)
       headline(8, 24, 35, 22, 9)
     } else if (layout === 'wide' || layout === 'split') {
       block(52, 0, 48, 100, 'card')
-      frame(layout === 'split' ? 'Imagem do projeto' : 'Imagem de destaque', 55, 10, 39, 80, 'rounded')
+      frame(layout === 'split' ? 'Imagem do projeto' : 'Imagem de destaque', 55, 8 + variant, 39, 84 - variant * 2, ['rounded','arch','rectangle'][variant % 3])
       label(7, 14, 43)
       headline(7, 27, 44, 52, 15)
       footer(7, 80, 43)
     } else if (layout === 'poster' || layout === 'story' || layout === 'photo') {
       if (layout === 'photo') {
-        frame('Foto editorial', 0, 0, 100, 100, 'rectangle', { src: photo, original: photo, strokeWidth: 0 })
+        const source = model.group === 'Casa Góes' ? houseAssets.find(asset => asset.id === 'casa-goes-' + detail)?.src : photo
+        frame('Foto editorial', 0, 0, 100, 100, 'rectangle', { src: source || photo, original: source || photo, strokeWidth: 0 })
         page.layers.push(newLayer('gradient', { ...box(0, 0, 100, 100), name: 'Sombra de leitura', color: '#160f24', locked: true }))
       } else frame('Foto de destaque', 8, 10, 84, 44, layout === 'poster' ? 'rectangle' : 'arch')
       label(8, layout === 'photo' ? 10 : 58, 83)
       headline(8, 65, 84, 20, 13)
       footer(8, 88, 84)
-      if (detail) type('Ação', detail, 8, 94, 84, 5, 2.8, 'accent')
+      if (detail && model.group !== 'Casa Góes') type('Ação', detail, 8, 94, 84, 5, 2.8, 'accent')
     } else if (layout === 'sale') {
-      block(52, 18, 41, 41, 'accent', 'oval')
+      block(52, 18, 41, 41, 'accent', ['oval','rounded','diamond'][variant % 3])
       block(6, 73, 87, 20, 'card', 'rounded')
       label(7, 11, 83)
       headline(7, 30, 56, 32, 13)
@@ -186,8 +189,8 @@ export function catalogPages(model) {
     } else if (layout === 'compare') {
       label(7, 9, 85)
       headline(7, 17, 85, 27, 12)
-      frame('Foto antes', 7, 44, 41, 40)
-      frame('Foto depois', 52, 44, 41, 40)
+      frame('Foto antes', 7, 44, 41, 40, variant % 2 ? 'rectangle' : 'rounded')
+      frame('Foto depois', 52, 44, 41, 40, variant % 2 ? 'rectangle' : 'rounded')
       type('Rótulo antes', 'ANTES', 7, 86, 41, 7, 3, 'accent', false, 'center')
       type('Rótulo depois', 'DEPOIS', 52, 86, 41, 7, 3, 'accent', false, 'center')
     } else if (layout === 'menu') {

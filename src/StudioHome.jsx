@@ -12,6 +12,7 @@ export function StudioHome({ templates, recent, onBlank, onTemplate, onRecent, o
   const [category, setCategory] = useState('')
   const [query, setQuery] = useState('')
   const [preview, setPreview] = useState(null)
+  const [visibleCount, setVisibleCount] = useState(24)
   const filtered = filterModels(templates, category, query)
   return <main className="creator-home">
     <section className="creator-hero" aria-labelledby="studio-title">
@@ -41,10 +42,10 @@ export function StudioHome({ templates, recent, onBlank, onTemplate, onRecent, o
 
     <section aria-labelledby="templates-heading">
       <h2 id="templates-heading">Modelos</h2>
-      <TemplateSearch models={templates} category={category} query={query} onCategory={setCategory} onQuery={setQuery}/>
+      <TemplateSearch models={templates} category={category} query={query} onCategory={value => { setCategory(value); setVisibleCount(24) }} onQuery={value => { setQuery(value); setVisibleCount(24) }}/>
       {filtered.length === 0 && <p className="muted" role="status">Nenhum modelo encontrado.</p>}
       <div className="template-grid">
-        {filtered.map(({ id, title, group, example }) => {
+        {filtered.slice(0, visibleCount).map(({ id, title, group, example }) => {
           const [width, height] = formats[example.format]
           return <article className="template-tile" key={id}>
             <button className="template-card" onClick={() => onTemplate(id)}>
@@ -59,6 +60,7 @@ export function StudioHome({ templates, recent, onBlank, onTemplate, onRecent, o
           </article>
         })}
       </div>
+      {filtered.length > visibleCount && <button className="quiet catalog-more" onClick={() => setVisibleCount(count => count + 24)}>Mostrar mais modelos · {visibleCount} de {filtered.length}</button>}
     </section>
 
     {preview && <TemplatePreview {...preview} Artboard={Artboard} onClose={() => setPreview(null)} onUse={() => onTemplate(preview.id)}/>}

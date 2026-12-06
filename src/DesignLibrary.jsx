@@ -1,6 +1,8 @@
 import React, { useState } from 'react'
+import { BrandPanel } from './BrandPanel'
+import { ElementPanel } from './ElementPanel'
 import { Favorites } from './Favorites'
-import { backgroundEffects, shapes } from './effects'
+import { backgroundEffects } from './effects'
 import { backgrounds, filterModels, frames, homeModels } from './design'
 import { TemplateSearch, TemplateStyles } from './TemplateControls'
 
@@ -10,7 +12,7 @@ export function DesignLibrary({ panel, setPanel, media, pages, page, actions }) 
   const models = filterModels(homeModels, category, query)
   return <div className="panel-body design-library">
     <nav className="design-tabs" aria-label="Categorias da biblioteca">
-      {[['media', 'Mídias'], ['frames', 'Molduras'], ['backgrounds', 'Fundos'], ['templates', 'Modelos'], ['objects', 'Objetos'], ['favorites', 'Favoritos'], ['styles', 'Estilos']].map(([id, name]) =>
+      {[['media', 'Mídias'], ['frames', 'Molduras'], ['backgrounds', 'Fundos'], ['templates', 'Modelos'], ['objects', 'Elementos'], ['favorites', 'Favoritos'], ['styles', 'Estilos'], ['brand', 'Minha marca']].map(([id, name]) =>
         <button className="quiet" key={id} aria-pressed={panel === id} onClick={() => setPanel(id)}>{name}</button>
       )}
     </nav>
@@ -58,9 +60,8 @@ export function DesignLibrary({ panel, setPanel, media, pages, page, actions }) 
         <span className={'background-sample effect-' + id}/>{label}
       </button>)}</div>
     </>}
-    {panel === 'objects' && <div className="design-grid">{shapes.map(([id, name]) => <button type="button" className="quiet design-card" key={id} onClick={() => actions.shape(id, name)}>
-      <span className={'object-sample object-' + id}/>{name}
-    </button>)}</div>}
+    {['objects','stock'].includes(panel) && <ElementPanel key={panel} initial={panel === 'stock' ? 'stock' : 'all'} actions={{ ...actions, showFrames: () => setPanel('frames') }}/>}
+    {panel === 'brand' && <BrandPanel actions={actions}/>}
     {panel === 'favorites' && <Favorites items={actions.favorites} actions={actions.favoriteActions}/>}
     {panel === 'templates' && <>
       <TemplateSearch models={homeModels} category={category} query={query} onCategory={setCategory} onQuery={setQuery} compact/>

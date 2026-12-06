@@ -1,3 +1,7 @@
+import '@fontsource/archivo-black/latin-400.css'
+import '@fontsource/dm-serif-display/latin-400.css'
+import '@fontsource/ibm-plex-mono/latin-400.css'
+import '@fontsource/ibm-plex-mono/latin-700.css'
 import '@fontsource/space-grotesk/700.css'
 import '@fontsource/cinzel/latin-400.css'
 import '@fontsource/cinzel/latin-700.css'
@@ -7,6 +11,9 @@ import './typography.css'
 
 export const fonts = {
   space: { family: 'Space Grotesk', weights: [700] },
+  archivo: { family: 'Archivo Black', weights: [400] },
+  dmserif: { family: 'DM Serif Display', weights: [400] },
+  plexmono: { family: 'IBM Plex Mono', weights: [400, 700] },
   butler: { family: 'Butler', weights: [400, 700], author: 'https://www.fabiandesmet.com' },
   cormorant: { family: 'Cormorant Garamond', weights: [400, 700] },
   cinzel: { family: 'Cinzel', weights: [400, 700] },

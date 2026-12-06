@@ -1,3 +1,6 @@
+import { drawMark } from './drawing'
+import { drawChart } from './charts'
+import { renderLettering } from './textLooks'
 import { drawBackgroundEffect, photoFilter } from './effects'
 import { zip } from 'fflate'
 import { fontRequests, fontSpec, loadFonts } from './typography'
@@ -204,12 +207,39 @@ export function drawPage(canvas, page, w, h, images, showSlots = false) {
       framePath(ctx, layer.shape, layer.w, layer.h)
       ctx.fill()
     }
+    if (layer.kind === 'vector' && layer.path) {
+      ctx.save()
+      ctx.scale(layer.w / 24, layer.h / 24)
+      const path = new Path2D(layer.path)
+      if (layer.vectorFill) ctx.fill(path, 'evenodd')
+      else {
+        ctx.strokeStyle = layer.color
+        ctx.lineWidth = 1.7
+        ctx.lineCap = ctx.lineJoin = 'round'
+        ctx.stroke(path)
+      }
+      ctx.restore()
+    }
+    if (layer.kind === 'stroke') {
+      ctx.strokeStyle = layer.color
+      drawMark(ctx, layer.points.map(point => ({ x: point.x * layer.w, y: point.y * layer.h })),
+        layer.strokeRatio * Math.min(layer.w, layer.h), layer.arrow)
+    }
+    if (layer.kind === 'chart') drawChart(ctx, layer)
     if (layer.kind === 'text') {
+      if (layer.noteColor) {
+        ctx.fillStyle = layer.noteColor
+        ctx.fillRect(0, 0, layer.w, layer.h)
+      }
       ctx.font = fontSpec(layer) + (layer.fontFamily && layer.fontFamily !== 'space' ? ', serif' : ', sans-serif')
       ctx.textBaseline = 'top'
       ctx.textAlign = layer.align || 'left'
       const x = ctx.textAlign === 'center' ? layer.w / 2 : ctx.textAlign === 'right' ? layer.w : 0
-      layer.text.split('\n').forEach((line, index) => ctx.fillText(line, x, index * layer.size * .97, layer.w))
+      const inset = layer.noteColor ? layer.size * .35 : 0
+      layer.text.split('\n').forEach((line, index) => renderLettering(ctx,
+        inset ? { ...layer, w: Math.max(1,layer.w - inset * 2) } : layer,
+        line, x + (ctx.textAlign === 'left' ? inset : ctx.textAlign === 'right' ? -inset : 0),
+        inset + index * layer.size * (layer.lineSpacing || .97), canvas.width / w))
     }
     ctx.restore()
   }
@@ -263,6 +293,42 @@ function drawStroke(brush, points, size) {
   for (const point of points.slice(1)) brush.lineTo(point.x, point.y)
   if (points.length === 1) brush.lineTo(points[0].x + .01, points[0].y)
   brush.stroke()
+}
+
+export function applyRetouch(image, points, size, intensity, mode) {
+  const feather = Math.ceil(size * .15)
+  const strength = Math.max(1, size * intensity / 130)
+  const grow = Math.ceil(size / 2 + feather * 2 + strength * 3)
+  const left = Math.max(0, Math.floor(Math.min(...points.map(p => p.x))) - grow)
+  const top = Math.max(0, Math.floor(Math.min(...points.map(p => p.y))) - grow)
+  const right = Math.min(image.width, Math.ceil(Math.max(...points.map(p => p.x))) + grow)
+  const bottom = Math.min(image.height, Math.ceil(Math.max(...points.map(p => p.y))) + grow)
+  if (right <= left || bottom <= top) return null
+  const part = canvasOf(right-left, bottom-top)
+  const ctx = part.getContext('2d')
+  if (mode === 'pixelate') {
+    const factor = Math.max(2, Math.floor(strength * .75))
+    const thumb = canvasOf(part.width / factor, part.height / factor)
+    thumb.getContext('2d').drawImage(image,left,top,part.width,part.height,0,0,thumb.width,thumb.height)
+    ctx.imageSmoothingEnabled = false
+    ctx.drawImage(thumb,0,0,part.width,part.height)
+  } else {
+    ctx.filter = `blur(${strength}px)`
+    ctx.drawImage(image,-left,-top)
+    ctx.filter = 'none'
+  }
+  const mask = canvasOf(part.width,part.height)
+  const maskCtx = mask.getContext('2d')
+  if (mode !== 'pixelate') maskCtx.filter = `blur(${Math.max(1,feather / 2)}px)`
+  drawStroke(maskCtx,points.map(p=>({ x:p.x-left,y:p.y-top })),size)
+  ctx.globalCompositeOperation = 'destination-in'
+  ctx.drawImage(mask,0,0)
+  const final = canvasOf(image.width,image.height)
+  const output = final.getContext('2d')
+  output.drawImage(image,0,0)
+  output.globalCompositeOperation = 'source-atop'
+  output.drawImage(part,left,top)
+  return final.toDataURL()
 }
 
 export function applyBrush(image, points, size, offset) {

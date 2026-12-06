@@ -8,6 +8,14 @@ export const photoEffects = [
   ['Suave', { brightness: 112, contrast: 82, saturation: 85 }],
   ['Lavanda', { hue: 40, saturation: 105, brightness: 104 }],
   ['Negativo', { invert: 100 }],
+  ['Gelo', { brightness: 107, contrast: 122, saturation: 76, hue: 16 }],
+  ['Pôr do sol', { brightness: 102, saturation: 148, warmth: 33, contrast: 112 }],
+  ['Papel antigo', { warmth: 82, saturation: 62, contrast: 96 }],
+  ['Noir', { saturation: 0, brightness: 83, contrast: 149 }],
+  ['Sonho', { brightness: 121, contrast: 74, saturation: 115, blur: 3 }],
+  ['Luz baixa', { brightness: 73, contrast: 118, saturation: 84 }],
+  ['Pastel', { brightness: 117, contrast: 83, saturation: 68, warmth: 11 }],
+  ['Oceano', { saturation: 135, contrast: 114, hue: 23, brightness: 94 }],
 ].map(([name, values]) => [name, { ...neutral, ...values }])
 
 export function photoFilter(layer, scale = 1) {

@@ -30,7 +30,7 @@ Use PowerShell no Windows com `$env:ONNXRUNTIME_NODE_INSTALL = "skip"` antes de 
 
 ## Galeria de modelos
 
-A galeria reúne 22 modelos originais editáveis. Busque por tema, uso ou formato e filtre por categoria. Carrosséis, portfólio e cartão de visita têm prévia das páginas antes de criar o projeto. A biblioteca do editor também insere um modelo completo no projeto atual, adaptado à prancheta.
+A galeria reúne 106 modelos editáveis. Busque por tema, uso ou formato e filtre por categoria. Carrosséis, portfólio e cartão de visita têm prévia das páginas antes de criar o projeto. A biblioteca do editor também insere um modelo completo no projeto atual, adaptado à prancheta.
 
 **Personalizar modelo** abre as fotos substituíveis e as paletas. Troque fotos por arquivo ou arraste mídias sobre as molduras na prancheta. As paletas atualizam as cores do modelo e, opcionalmente, a combinação de fontes. Em um modelo de várias páginas, a paleta pode ser aplicada à coleção em uma edição que pode ser desfeita.
 
@@ -41,6 +41,16 @@ As categorias foram priorizadas pela seleção das galerias oficiais e pelos flu
 - [Combinações de cores e fontes do Canva](https://www.canva.com/pt_br/help/color-and-font-combinations/)
 - [Modelos do Adobe Stock no Photoshop](https://helpx.adobe.com/photoshop/desktop/create-open-import-images/create-images/create-documents-from-adobe-stock-templates.html)
 - [Pranchetas no Photoshop](https://helpx.adobe.com/photoshop/desktop/create-manage-layers/layout-design-tools/create-artboard-documents.html)
+
+## Ferramentas, elementos e fotos
+
+Na barra lateral, **Mais ferramentas** reúne desenho livre, linhas, setas, nota adesiva, conta-gotas, carimbo e pincéis de desfoque e pixelização. **Ações da camada** concentra seleção individual, bloqueio, posição na pilha, espelhamento e rotação. **Efeitos de texto** oferece glow, sombra, contorno, vazado, degradê, relevo e marcador, com cor, intensidade e espaçamento em camadas editáveis.
+
+Em **Forma → Elementos**, use ícones de redes sociais, vetores, molduras, grades, mockups e gráficos com valores editáveis. O **Banco de fotos** reúne 264 arquivos marcados CC0 no Wikimedia Commons e nove fotos disponíveis localmente, com pesquisa por nome, categorias e links para as fontes. A edição importa uma cópia da foto pública para o projeto. Fotos remotas dependem da disponibilidade da fonte. **Wallpapers** gera seis opções no formato da prancheta. Créditos dos ícones em [Simple Icons](https://simpleicons.org/) e licença das fotos públicas em [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:CC-Zero).
+
+## Minha marca
+
+Abra **Minha marca** para usar a paleta da Casa Góes, dois logotipos, três artes digitais e quatro fotos do espaço. O kit também inclui diretrizes, combinações de fontes, chamadas editáveis, ícones e modelos com foto. Os materiais prontos da Casa Góes são de divulgação. Arquivos adicionados manualmente ao kit ficam neste navegador.
 
 ## Arquitetura
 
