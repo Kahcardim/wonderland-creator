@@ -46,7 +46,7 @@ As categorias foram priorizadas pela seleção das galerias oficiais e pelos flu
 
 Na barra lateral, **Mais ferramentas** reúne desenho livre, linhas, setas, nota adesiva, conta-gotas, carimbo e pincéis de desfoque e pixelização. **Ações da camada** concentra seleção individual, bloqueio, posição na pilha, espelhamento e rotação. **Efeitos de texto** oferece glow, sombra, contorno, vazado, degradê, relevo e marcador, com cor, intensidade e espaçamento em camadas editáveis.
 
-Em **Forma → Elementos**, use ícones de redes sociais, vetores, molduras, grades, mockups e gráficos com valores editáveis. O **Banco de fotos** reúne 264 arquivos marcados CC0 no Wikimedia Commons e nove fotos disponíveis localmente, com pesquisa por nome, categorias e links para as fontes. A edição importa uma cópia da foto pública para o projeto. Fotos remotas dependem da disponibilidade da fonte. **Wallpapers** gera seis opções no formato da prancheta. Créditos dos ícones em [Simple Icons](https://simpleicons.org/) e licença das fotos públicas em [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:CC-Zero).
+Em **Forma → Elementos**, use ícones de redes sociais, vetores, molduras, grades, mockups e gráficos com valores editáveis. O **Banco de fotos** reúne 209 arquivos marcados CC0 no Wikimedia Commons e nove fotos disponíveis localmente, com pesquisa por nome, categorias e links para as fontes. A edição importa uma cópia da foto pública para o projeto. Fotos remotas dependem da disponibilidade da fonte. **Wallpapers** gera seis opções no formato da prancheta. Créditos dos ícones em [Simple Icons](https://simpleicons.org/) e licença das fotos públicas em [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:CC-Zero).
 
 ## Minha marca
 
