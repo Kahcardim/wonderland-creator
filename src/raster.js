@@ -42,13 +42,48 @@ export function localPoint(layer, point) {
     y: x * Math.sin(radians) + y * Math.cos(radians) + layer.h / 2 }
 }
 
+function framePath(ctx, frame, w, h, inset = 0) {
+  const x = inset
+  const y = inset
+  w -= inset * 2
+  h -= inset * 2
+  ctx.beginPath()
+  if (frame === 'oval') ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2)
+  else if (frame === 'rounded') ctx.roundRect(x, y, w, h, Math.min(w, h) * .13)
+  else if (frame === 'arch') {
+    const radius = Math.min(w / 2, h / 2)
+    ctx.roundRect(x, y, w, h, [radius, radius, 0, 0])
+  } else if (frame === 'diamond' || frame === 'hexagon') {
+    const points = frame === 'diamond'
+      ? [[.5, 0], [1, .5], [.5, 1], [0, .5]]
+      : [[.25, 0], [.75, 0], [1, .5], [.75, 1], [.25, 1], [0, .5]]
+    points.forEach(([px, py], index) => ctx[index ? 'lineTo' : 'moveTo'](x + w * px, y + h * py))
+    ctx.closePath()
+  } else ctx.rect(x, y, w, h)
+}
+
+export function pageSources(page) {
+  return [...new Set([page.backgroundImage, ...page.layers.filter(layer => !layer.hidden).map(layer => layer.src)].filter(Boolean))]
+}
+
 export function drawPage(canvas, page, w, h, images) {
   const ctx = canvas.getContext('2d')
   ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0)
   ctx.clearRect(0, 0, w, h)
   if (page.background) {
     ctx.fillStyle = page.background
+    if (page.backgroundEnd) {
+      const gradient = ctx.createLinearGradient(0, 0, w, h)
+      gradient.addColorStop(0, page.background)
+      gradient.addColorStop(1, page.backgroundEnd)
+      ctx.fillStyle = gradient
+    }
     ctx.fillRect(0, 0, w, h)
+  }
+  const background = images.get(page.backgroundImage)
+  if (background) {
+    const source = sourceRect({ w, h }, background)
+    ctx.drawImage(background, source.x, source.y, source.w, source.h, 0, 0, w, h)
   }
   for (const layer of page.layers) {
     if (layer.hidden) continue
@@ -58,11 +93,29 @@ export function drawPage(canvas, page, w, h, images) {
     ctx.rotate(layer.angle * Math.PI / 180)
     ctx.translate(-layer.w / 2, -layer.h / 2)
     ctx.fillStyle = layer.color
-    if (layer.kind === 'image' && images.has(layer.src)) {
+    if (layer.kind === 'frame' && layer.fill) {
+      framePath(ctx, layer.frame, layer.w, layer.h)
+      ctx.fillStyle = layer.fill
+      ctx.fill()
+    }
+    if ((layer.kind === 'image' || layer.kind === 'frame') && images.has(layer.src)) {
+      ctx.save()
+      if (layer.frame) {
+        framePath(ctx, layer.frame, layer.w, layer.h)
+        ctx.clip()
+      }
       const image = images.get(layer.src)
       const source = sourceRect(layer, image)
-      ctx.filter = `brightness(${layer.brightness}%) contrast(${layer.contrast}%) saturate(${layer.saturation}%)`
+      ctx.filter = `brightness(${layer.brightness ?? 100}%) contrast(${layer.contrast ?? 100}%) saturate(${layer.saturation ?? 100}%)`
       ctx.drawImage(image, source.x, source.y, source.w, source.h, 0, 0, layer.w, layer.h)
+      ctx.restore()
+    }
+    if (layer.frame && layer.strokeWidth) {
+      const strokeWidth = Math.min(layer.strokeWidth, Math.min(layer.w, layer.h) / 2)
+      framePath(ctx, layer.frame, layer.w, layer.h, strokeWidth / 2)
+      ctx.strokeStyle = layer.color
+      ctx.lineWidth = strokeWidth
+      ctx.stroke()
     }
     if (layer.kind === 'gradient') {
       const shade = ctx.createLinearGradient(0, 0, 0, layer.h)
@@ -76,14 +129,16 @@ export function drawPage(canvas, page, w, h, images) {
     if (layer.kind === 'text') {
       ctx.font = `${layer.weight} ${layer.size}px "Space Grotesk", sans-serif`
       ctx.textBaseline = 'top'
-      layer.text.split('\n').forEach((line, index) => ctx.fillText(line, 0, index * layer.size * .97, layer.w))
+      ctx.textAlign = layer.align || 'left'
+      const x = ctx.textAlign === 'center' ? layer.w / 2 : ctx.textAlign === 'right' ? layer.w : 0
+      layer.text.split('\n').forEach((line, index) => ctx.fillText(line, x, index * layer.size * .97, layer.w))
     }
     ctx.restore()
   }
 }
 
 export async function preload(page) {
-  const sources = [...new Set(page.layers.filter(layer => layer.src && !layer.hidden).map(layer => layer.src))]
+  const sources = pageSources(page)
   const promises = await Promise.allSettled(sources.map(imageOf))
   return new Map(promises.flatMap((result, index) => result.status === 'fulfilled' ? [[sources[index], result.value]] : []))
 }
@@ -149,7 +204,7 @@ export async function exportPages(project, pages, dimensions, format) {
   await document.fonts.ready
   for (const page of pages) {
     const images = await preload(page)
-    if (page.layers.some(layer => layer.src && !layer.hidden && !images.has(layer.src))) throw new Error('Alguma imagem não pôde ser carregada para exportar.')
+    if (pageSources(page).some(source => !images.has(source))) throw new Error('Alguma imagem não pôde ser carregada para exportar.')
     const canvas = canvasOf(w, h)
     drawPage(canvas, page, w, h, images)
     if (format === 'jpeg' && !page.background) {

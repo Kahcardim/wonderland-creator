@@ -2,14 +2,16 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Brush, ChevronDown, Copy, Download, Eraser,
-  Eye, EyeOff, ImagePlus, Layers3, Lock, Maximize, Minus, MousePointer2, Plus, Redo2,
+  Eye, EyeOff, ImagePlus, Layers3, Library, Lock, Maximize, Minus, MousePointer2, Plus, Redo2,
   RotateCcw, ScanLine, SlidersHorizontal, Sparkles, Square, Stamp, Trash2, Type, Undo2,
   Unlock, X,
 } from 'lucide-react'
 import '@fontsource-variable/inter'
 import '@fontsource/space-grotesk/700.css'
 import { adjustments, blankProject, demoProject, formats, listProjects, loadProject, newLayer, newPage, saveProject, uid } from './project'
-import { applyBrush, drawPage, exportPages, imageOf, importPhoto, localPoint, preload, sourceRect } from './raster'
+import { applyBrush, drawPage, exportPages, imageOf, importPhoto, localPoint, pageSources, preload, sourceRect } from './raster'
+import { designPage, frames } from './design'
+import { DesignLibrary } from './DesignLibrary'
 import './style.css'
 
 const tools = [
@@ -21,7 +23,7 @@ const tools = [
   ['erase', Eraser, 'Borracha'],
   ['clone', Stamp, 'Remover objeto'],
 ]
-const kindIcons = { image: ImagePlus, text: Type, gradient: ScanLine, shape: Square }
+const kindIcons = { image: ImagePlus, text: Type, gradient: ScanLine, shape: Square, frame: ScanLine }
 
 function IconButton({ icon: Icon, label, className = '', ...props }) {
   return <button type="button" aria-label={label} title={label} className={'icon-button ' + className} {...props}><Icon size={16}/></button>
@@ -30,7 +32,7 @@ function IconButton({ icon: Icon, label, className = '', ...props }) {
 function Artboard({ page, width, height, size, ...props }) {
   const canvas = useRef(null)
   const images = useRef(new Map())
-  const sources = [...new Set(page.layers.filter(layer => layer.src && !layer.hidden).map(layer => layer.src))]
+  const sources = pageSources(page)
   const stableSources = useRef(sources)
   if (sources.length !== stableSources.current.length || sources.some((src, index) => src !== stableSources.current[index])) {
     stableSources.current = sources
@@ -90,6 +92,7 @@ function App() {
   const [pageId, setPageId] = useState(project.pages[0].id)
   const [selectedId, setSelectedId] = useState(null)
   const [tab, setTab] = useState('layers')
+  const [libraryPanel, setLibraryPanel] = useState('media')
   const [tool, setTool] = useState('select')
   const [brushSize, setBrushSize] = useState(44)
   const [sample, setSample] = useState(null)
@@ -109,6 +112,7 @@ function App() {
   const [newFormat, setNewFormat] = useState('retrato')
   const history = useRef({ back: [], forward: [] })
   const fileInput = useRef(null)
+  const libraryInput = useRef(null)
   const stage = useRef(null)
   const overlay = useRef(null)
   const pointer = useRef(null)
@@ -122,7 +126,8 @@ function App() {
   const index = project.pages.indexOf(page)
   const [width, height, formatLabel] = formats[project.format]
   const selected = page.layers.find(layer => layer.id === selectedId)
-  const imageSelected = selected?.kind === 'image' && !selected.locked && !selected.hidden
+  const imageSelected = !!selected?.src && !selected.locked && !selected.hidden
+  const frameSelected = selected?.kind === 'frame' && !selected.locked && !selected.hidden
   const visiblePage = draft && selected ? { ...page, layers: page.layers.map(layer => layer.id === selected.id ? { ...layer, ...draft } : layer) } : page
   const size = Math.round(fit * zoom)
 
@@ -306,26 +311,66 @@ function App() {
     return () => window.removeEventListener('keydown', shortcut)
   })
 
-  async function importFiles(files) {
+  function photoLayer(asset) {
+    const scale = Math.min(width / asset.width, height / asset.height, 2)
+    const w = Math.round(asset.width * scale)
+    const h = Math.round(asset.height * scale)
+    return newLayer('image', { name: asset.name, src: asset.src, original: asset.src, w, h,
+      x: Math.round((width - w) / 2), y: Math.round((height - h) / 2), ...adjustments })
+  }
+
+  function setBackground(values) {
+    updatePage(current => ({ ...current, background: null, backgroundEnd: null, backgroundImage: null, ...values }))
+  }
+
+  function addFrame(frame) {
+    if (imageSelected || frameSelected) {
+      patchLayer({ frame, strokeWidth: selected.strokeWidth ?? 4, color: selected.frame ? selected.color : '#d9b777' })
+      return
+    }
+    const w = Math.round(width * .7)
+    const h = Math.round(height * .5)
+    insertLayer(newLayer('frame', { name: 'Moldura da foto', frame, strokeWidth: 4, color: '#d9b777',
+      fill: '#28243a', x: Math.round((width - w) / 2), y: Math.round((height - h) / 2), w, h }))
+  }
+
+  function useMedia(asset) {
+    if (frameSelected) {
+      patchLayer({ src: asset.src, original: asset.src, ...adjustments, cropX: 0, cropY: 0 })
+      selectLayer(selected.id)
+    } else insertLayer(photoLayer(asset))
+  }
+
+  function insertTemplate(template) {
+    if (project.pages.length >= 20) return notify('O carrossel comporta até 20 páginas.')
+    const templatePage = designPage(template, width, height)
+    commit(current => ({ ...current, pages: [...current.pages.slice(0, index + 1), templatePage, ...current.pages.slice(index + 1)] }))
+    switchTo(templatePage.id)
+    setTab('layers')
+  }
+
+  async function importFiles(files, libraryOnly = false) {
     if (!files.length) return
     const target = page.id
     const projectId = project.id
-    const layers = []
+    const assets = []
     const errors = []
     for (const file of files) {
       try {
         const photo = await importPhoto(file)
-        const scale = Math.min(width / photo.width, height / photo.height, 2)
-        const w = Math.round(photo.width * scale)
-        const h = Math.round(photo.height * scale)
-        layers.push(newLayer('image', { name: file.name, src: photo.src, original: photo.src, w, h, x: Math.round((width - w) / 2), y: Math.round((height - h) / 2), ...adjustments }))
+        assets.push({ id: uid(), name: file.name, ...photo })
       } catch (error) { errors.push(error.message) }
     }
-    if (layers.length && model.current.id === projectId && model.current.pages.some(item => item.id === target)) {
-      updatePage(current => ({ ...current, layers: [...current.layers, ...layers] }), target)
-      selectLayer(layers.at(-1).id)
-      setTab('layers')
-      setTool('select')
+    if (assets.length && model.current.id === projectId) {
+      const layers = libraryOnly ? [] : assets.map(photoLayer)
+      commit(current => ({ ...current, media: [...(current.media || []), ...assets],
+        pages: layers.length ? current.pages.map(item => item.id === target
+          ? { ...item, layers: [...item.layers, ...layers] } : item) : current.pages }))
+      if (layers.length && model.current.pages.some(item => item.id === target)) {
+        selectLayer(layers.at(-1).id)
+        setTab('layers')
+        setTool('select')
+      }
     }
     if (errors.length) notify(errors[0])
   }
@@ -526,6 +571,7 @@ function App() {
               ...layer, x: Math.round(layer.x * ratio + dx), y: Math.round(layer.y * ratio + dy),
               w: Math.max(1, Math.round(layer.w * ratio)), h: Math.max(1, Math.round(layer.h * ratio)),
               ...(layer.kind === 'text' ? { size: Math.max(1, Math.round(layer.size * ratio)) } : {}),
+              ...(layer.strokeWidth ? { strokeWidth: Math.max(1, Math.round(layer.strokeWidth * ratio)) } : {}),
             })) })) }))
           }}>{Object.entries(formats).map(([key, [, , label]]) => <option key={key} value={key}>{label}</option>)}</select><ChevronDown size={13}/></label>
           <span className="resolution">{width} × {height} px</span>
@@ -574,9 +620,12 @@ function App() {
       <aside className="inspector" aria-label="Propriedades">
         <div className="tabs" aria-label="Painéis">
           <button className={tab === 'layers' ? 'active' : ''} aria-pressed={tab === 'layers'} onClick={() => setTab('layers')}><Layers3 size={16}/> Camadas</button>
+          <button className={tab === 'library' ? 'active' : ''} aria-pressed={tab === 'library'} onClick={() => setTab('library')}><Library size={16}/> Biblioteca</button>
           <button className={tab === 'adjust' ? 'active' : ''} aria-pressed={tab === 'adjust'} onClick={() => setTab('adjust')}><SlidersHorizontal size={16}/> Ajustes</button>
         </div>
-        {tab === 'layers' ? <div className="panel-body">
+        {tab === 'library' ? <DesignLibrary panel={libraryPanel} setPanel={setLibraryPanel} media={project.media || []}
+          actions={{ imageSelected, frameSelected, frame: addFrame, background: setBackground, template: insertTemplate,
+            useMedia, importMedia: () => libraryInput.current.click() }}/> : tab === 'layers' ? <div className="panel-body">
           <div className="panel-title"><strong>Camadas da página</strong><span>{page.layers.length}</span></div>
           {page.layers.length === 0 && <p className="muted">Importe uma foto ou adicione texto para começar.</p>}
           {[...page.layers].reverse().map(layer => {
@@ -601,11 +650,11 @@ function App() {
             }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}/></label>
             <label className="color-field">Cor de fundo<input type="color" value={page.background || '#19152c'} onChange={event => {
               const background = event.target.value
-              updatePage(item => ({ ...item, background }))
+              setBackground({ background })
             }}/></label>
-            <label className="toggle"><input type="checkbox" checked={!page.background} onChange={event => {
+            <label className="toggle"><input type="checkbox" checked={!page.background && !page.backgroundImage} onChange={event => {
               const background = event.target.checked ? null : '#19152c'
-              updatePage(item => ({ ...item, background }))
+              setBackground({ background })
             }}/> Fundo transparente</label>
           </section>
         </div> : <div className="panel-body">
@@ -626,7 +675,22 @@ function App() {
               <Field label="Largura" {...forPosition('w', 6000, 1)}/><Field label="Altura" {...forPosition('h', 6000, 1)}/></div>
             <Field label="Rotação (°)" {...forPosition('angle', 360, -360)}/>
             <Range label="Opacidade" max={100} {...forRange('opacity')}/>
-            {selected.kind === 'image' && <>
+            {(selected.kind === 'image' || selected.kind === 'frame') && <>
+              <h2>Moldura</h2>
+              <label className="stacked">Formato da moldura<select value={selected.frame || ''} onChange={event => {
+                const frame = event.target.value
+                patchLayer({ frame, strokeWidth: frame ? selected.strokeWidth || 4 : 0 })
+              }}>
+                {selected.kind === 'image' && <option value="">Sem moldura</option>}
+                {frames.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+              </select></label>
+              {selected.frame && <>
+                <label className="color-field">Cor da borda<input type="color" value={selected.color}
+                  onChange={event => patchLayer({ color: event.target.value })}/></label>
+                <Field label="Espessura da borda" {...forPosition('strokeWidth', 80)}/>
+              </>}
+            </>}
+            {selected.src && <>
               <h2>Foto</h2>
               <div className="presets">{[
                 ['Original', adjustments], ['Vivo', { saturation: 145, brightness: 108, contrast: 116 }],
@@ -644,6 +708,10 @@ function App() {
     </main>
     <input type="file" ref={fileInput} multiple accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/bmp" hidden onChange={event => {
       importFiles([...event.target.files])
+      event.target.value = ''
+    }}/>
+    <input type="file" ref={libraryInput} data-library-upload multiple accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/bmp" hidden onChange={event => {
+      importFiles([...event.target.files], true)
       event.target.value = ''
     }}/>
     <div role="status" className={message || busy ? 'toast show' : 'toast'}>{message || busy}</div>

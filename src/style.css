@@ -131,3 +131,20 @@ dialog[open]{display:grid;gap:13px}
 .recent{display:grid;gap:6px;max-height:210px;overflow:auto;border-top:1px solid var(--line);padding-top:9px}
 .recent h3{font-size:12px;margin:0 0 3px;color:var(--muted)}
 .recent .quiet{justify-content:flex-start;text-align:left;white-space:normal;overflow-wrap:anywhere}
+
+.tabs button { min-width: 0; gap: 4px; padding-inline: 3px; font-size: 11px; }
+.design-tabs, .design-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-bottom: 12px; }
+.design-tabs button[aria-pressed="true"] { border-color: #a697fa; }
+.design-library .design-card { display: grid; justify-items: center; min-height: 77px; gap: 6px; text-align: center; }
+.frame-sample, .background-sample { display: block; width: 48px; height: 34px; }
+.frame-sample { background: #b7aaff; }
+.frame-rounded, .background-sample { border-radius: 7px; }
+.frame-oval { border-radius: 50%; }
+.frame-arch { border-radius: 24px 24px 0 0; }
+.frame-diamond { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.frame-hexagon { clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
+.design-template { margin-bottom: 6px; width: 100%; }
+.media-card { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: start; gap: 8px; margin-top: 12px; }
+.media-card img { width: 44px; height: 44px; border-radius: 5px; object-fit: cover; }
+.media-card strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.media-card button { margin-top: 4px; padding: 3px 6px; font-size: 11px; }
